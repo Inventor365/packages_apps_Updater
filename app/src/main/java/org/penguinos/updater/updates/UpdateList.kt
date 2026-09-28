@@ -6,12 +6,14 @@
 package org.penguinos.updater.updates
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.android.settingslib.spa.widget.ui.Category
@@ -29,10 +31,12 @@ fun UpdateList(
 ) {
     if (items.isEmpty()) {
         if (!isUpdatesCheckStatusVisible) {
-            UpdateZeroStatePreference(
-                text = stringResource(R.string.updates_zero_state_title),
-                description = stringResource(R.string.updates_zero_state_description),
-            )
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                UpdateZeroStatePreference(
+                    text = stringResource(R.string.updates_zero_state_title),
+                    description = stringResource(R.string.updates_zero_state_description),
+                )
+            }
         }
         return
     }

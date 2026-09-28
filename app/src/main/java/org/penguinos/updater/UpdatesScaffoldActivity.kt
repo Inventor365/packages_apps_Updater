@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
@@ -361,21 +363,25 @@ private fun UpdatesScaffold(
             .fillMaxSize()
             .padding(paddingValues)
     ) {
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-        ) {
-            DeviceInfoBanner()
-            UpdateListSection(
-                updates = updates,
-                updaterController = updaterController,
-                controllerStateVersion = controllerStateVersion,
-                isUpdatesCheckStatusVisible = updatesCheckUiState.isStatusVisible,
-                showDialog = showDialog,
-                onControllerStateChanged = onControllerStateChanged,
-            )
+        // At least a screen tall, so the list below the banner can centre its empty state.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+            ) {
+                DeviceInfoBanner()
+                UpdateListSection(
+                    updates = updates,
+                    updaterController = updaterController,
+                    controllerStateVersion = controllerStateVersion,
+                    isUpdatesCheckStatusVisible = updatesCheckUiState.isStatusVisible,
+                    showDialog = showDialog,
+                    onControllerStateChanged = onControllerStateChanged,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+            }
         }
         UpdatesCheck(
             model = updatesCheckModel,
