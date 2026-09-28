@@ -9,12 +9,14 @@
 package org.penguinos.updater.updates
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.android.settingslib.spa.debug.UiModePreviews
 import com.android.settingslib.spa.framework.theme.SettingsSpace
 import com.android.settingslib.spa.framework.theme.SettingsTheme
+import org.penguinos.updater.ui.auroraGlass
 
 private val IconSize = 96.dp
 
@@ -42,12 +45,17 @@ fun UpdateZeroStatePreference(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = Icons.Filled.Verified,
-            contentDescription = null,
-            modifier = Modifier.size(IconSize),
-            tint = colorScheme.primary,
-        )
+        Box(
+            modifier = Modifier.size(IconSize).auroraGlass(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize / 2),
+                tint = colorScheme.onSurface,
+            )
+        }
         Column(
             modifier = Modifier.padding(
                 start = SettingsSpace.medium5,

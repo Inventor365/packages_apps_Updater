@@ -7,7 +7,6 @@ package org.penguinos.updater.updates
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,6 +41,7 @@ import com.android.settingslib.spa.widget.preference.Preference
 import com.android.settingslib.spa.widget.preference.PreferenceModel
 import com.android.settingslib.spa.widget.ui.LinearProgressBar
 import org.penguinos.updater.R
+import org.penguinos.updater.ui.auroraGlass
 import org.penguinos.updater.updates.action.UpdateAction
 import org.penguinos.updater.updates.action.UpdateActionType
 import org.penguinos.updater.updates.action.UpdateActions
@@ -64,8 +63,7 @@ fun UpdateItem(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(SettingsShape.CornerExtraSmall2)
-            .background(MaterialTheme.colorScheme.surfaceBright)
+            .auroraGlass(SettingsShape.CornerExtraSmall2)
     ) {
         key(state.downloadId) {
             Preference(model = object : PreferenceModel {
