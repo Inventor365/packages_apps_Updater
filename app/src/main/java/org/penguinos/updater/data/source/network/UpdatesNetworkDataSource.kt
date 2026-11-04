@@ -21,7 +21,10 @@ class UpdatesNetworkDataSource(private val context: Context) {
                 .replace("{incr}", DeviceInfoUtils.buildVersionIncremental)
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(10, TimeUnit.SECONDS)
+        // GitHub answers with several addresses and OkHttp 4 tries them one at a time, so a
+        // short connect timeout lets it reach a working one inside the call budget.
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
         .followRedirects(false)
         .build()
 
