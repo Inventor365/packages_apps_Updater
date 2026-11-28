@@ -16,6 +16,7 @@ import org.penguinos.updater.data.UserPreferencesRepository
 import org.penguinos.updater.data.source.local.UpdatesDatabase
 import org.penguinos.updater.data.source.local.UpdatesLocalDataSource
 import org.penguinos.updater.data.source.network.UpdatesNetworkDataSource
+import org.penguinos.updater.misc.IncrementalBlocklist
 import org.penguinos.updater.notifications.NotificationHelper
 import org.penguinos.updater.util.BatteryMonitor
 import org.penguinos.updater.util.NetworkMonitor
@@ -40,6 +41,7 @@ class UpdaterApplication : Application() {
             notificationHelper = notificationHelper,
             networkDataSource = networkDataSource,
             localDataSource = localDataSource,
+            blockedIncrementalIds = { IncrementalBlocklist.get(applicationContext) },
         )
     }
 

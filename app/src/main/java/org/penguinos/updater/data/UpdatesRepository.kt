@@ -25,6 +25,7 @@ class UpdatesRepository(
     private val notificationHelper: NotificationHelper,
     private val networkDataSource: UpdatesNetworkDataSource,
     private val localDataSource: UpdatesLocalDataSource,
+    private val blockedIncrementalIds: () -> Set<String> = { emptySet() },
 ) {
     fun observeLocalUpdates(): Flow<List<Update>> = localDataSource.observeUpdates()
 
@@ -41,7 +42,11 @@ class UpdatesRepository(
         if (!networkMonitor.currentNetworkState.isOnline) return null
 
         val networkUpdates = withContext(Dispatchers.IO) {
-            networkDataSource.fetchUpdates().map { it.toUpdate() }.filter { filterUpdates(it) }
+            val currentIncremental = DeviceInfoUtils.buildVersionIncremental
+            val blocked = blockedIncrementalIds()
+            networkDataSource.fetchUpdates()
+                .mapNotNull { it.toUpdate(currentIncremental, blocked) }
+                .filter { filterUpdates(it) }
         }
 
         if (networkUpdates.isEmpty()) return System.currentTimeMillis()

@@ -17,6 +17,7 @@ data class UpdateItemState(
     val status: String,
 
     val fileSize: String,
+    val isIncremental: Boolean = false,
     val androidUpdateInfo: String,
     val securityUpdate: String,
     @param:StringRes val installNote: Int,

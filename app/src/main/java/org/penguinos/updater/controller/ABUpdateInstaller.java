@@ -20,6 +20,7 @@ import org.penguinos.updater.data.UpdateStatus;
 import org.penguinos.updater.data.UserPreferencesRepository;
 import org.penguinos.updater.download.SingleRangeHttpFetcher;
 import org.penguinos.updater.misc.Constants;
+import org.penguinos.updater.misc.IncrementalBlocklist;
 import org.penguinos.updater.misc.Utils;
 
 import java.io.BufferedReader;
@@ -108,6 +109,13 @@ class ABUpdateInstaller {
             if (errorCode != UpdateEngine.ErrorCodeConstants.SUCCESS) {
                 installationDone(false);
                 Update update = mUpdaterController.getUpdate(mDownloadId);
+                if (update.isIncremental() && isSourceMismatchError(errorCode)) {
+                    // The installed build is not the package's source (or was modified, e.g.
+                    // a remounted system). Offer the full package on the next check.
+                    Log.w(TAG, "Incremental update failed with " + errorCode
+                            + ", falling back to the full package");
+                    IncrementalBlocklist.add(mContext, mDownloadId);
+                }
                 mUpdaterController.setUpdate(mDownloadId, update.toBuilder()
                         .setInstallProgress(0)
                         .setStatus(UpdateStatus.INSTALLATION_FAILED)
@@ -116,6 +124,16 @@ class ABUpdateInstaller {
             }
         }
     };
+
+    // update_engine error codes (system/update_engine/common/error_code.h) raised when the
+    // source partitions do not match what an incremental payload expects.
+    private static final int ERROR_DOWNLOAD_STATE_INITIALIZATION = 20;
+    private static final int ERROR_DOWNLOAD_OPERATION_EXECUTION = 28;
+
+    private static boolean isSourceMismatchError(int errorCode) {
+        return errorCode == ERROR_DOWNLOAD_STATE_INITIALIZATION
+                || errorCode == ERROR_DOWNLOAD_OPERATION_EXECUTION;
+    }
 
     static synchronized boolean isInstallingUpdate(Context context) {
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);

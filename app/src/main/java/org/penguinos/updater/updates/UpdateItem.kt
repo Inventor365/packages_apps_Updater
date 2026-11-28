@@ -146,7 +146,16 @@ fun UpdateItem(
                             }
 
                             null -> {
-                                Text(text = stringResource(R.string.list_update_size, state.fileSize))
+                                Text(
+                                    text = stringResource(
+                                        if (state.isIncremental) {
+                                            R.string.list_update_size_incremental
+                                        } else {
+                                            R.string.list_update_size
+                                        },
+                                        state.fileSize,
+                                    )
+                                )
                                 if (state.androidUpdateInfo.isNotEmpty()) {
                                     Text(text = state.androidUpdateInfo)
                                 }

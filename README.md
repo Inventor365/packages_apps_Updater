@@ -36,17 +36,38 @@ a JSON with the following structure:
 ```
 
 The `datetime` attribute is the build date expressed as UNIX timestamp.  
-The `files[0].filename` attribute is the name of the file to be downloaded.  
-The `files[0].os_patch_level` optional attribute is the security patch level of the OTA update.  
-The `files[0].os_sdk_level` optional attribute is the SDK level of the OTA update.  
-The `files[0].ota_property_files` optional attribute is the `ota-property-files` value from `META-INF/com/android/metadata` of the OTA update.  
-The `files[0].sha256` attribute is a sha256 of the OTA update.  
-The `files[0].size` attribute is the size of the update expressed in bytes.  
-The `files[0].url` attribute is the URL of the file to be downloaded.  
+The `files[].filename` attribute is the name of the file to be downloaded.  
+The `files[].os_patch_level` optional attribute is the security patch level of the OTA update.  
+The `files[].os_sdk_level` optional attribute is the SDK level of the OTA update.  
+The `files[].ota_property_files` optional attribute is the `ota-property-files` value from `META-INF/com/android/metadata` of the OTA update.  
+The `files[].sha256` attribute is a sha256 of the OTA update.  
+The `files[].size` attribute is the size of the update expressed in bytes.  
+The `files[].url` attribute is the URL of the file to be downloaded.  
 The `type` attribute is the string to be compared with the `ro.lineage.releasetype` property.  
 The `version` attribute is the string to be compared with the `ro.lineage.build.version` property.  
 
+The `files[].incremental_from` optional attribute marks an incremental OTA package: it is the
+`ro.build.version.incremental` of the build the package applies on top of (the
+`pre-build-incremental` value in `META-INF/com/android/metadata`). Files without it are full
+packages.
+
 Additional attributes are ignored.
+
+
+Incremental updates
+-------------------
+An update entry may list a full package plus any number of incremental packages, each built
+against an older release:
+```json
+"files": [
+  { "filename": "full.zip", ... },
+  { "filename": "incremental.zip", "incremental_from": "1795703029", ... }
+]
+```
+The app installs the incremental package whose `incremental_from` equals the running build's
+`ro.build.version.incremental`, and the full package otherwise. If update_engine rejects an
+incremental package because the source partitions do not match (error 20 or 28), the package is
+remembered and the next check offers the full package for that release.
 
 
 Build with Android Studio

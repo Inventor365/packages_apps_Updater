@@ -35,6 +35,9 @@ data class NetworkUpdateFile(
     // @SerialName("date") val date: String? = null,
     // @SerialName("datetime") val datetime: Long? = null,
     @SerialName("filename") val filename: String,
+    // ro.build.version.incremental of the build this package applies on top of. Absent for a
+    // full package.
+    @SerialName("incremental_from") val incrementalFrom: String? = null,
     // @SerialName("filepath") val filepath: String,
     @SerialName("os_patch_level") val osPatchLevel: String? = null,
     @SerialName("os_sdk_level") val osSdkLevel: Int? = null,
@@ -60,8 +63,27 @@ private fun String.parsePackageFileRanges() =
         )
     }
 
-fun NetworkUpdate.toUpdate(): Update {
-    val file = files[0]
+/**
+ * Picks the package for the running build: an incremental package whose source matches
+ * [currentIncremental], or else the full package. Returns null when neither applies.
+ * Incremental packages listed in [blockedIds] (by sha256) are skipped.
+ */
+fun NetworkUpdate.selectFile(
+    currentIncremental: String,
+    blockedIds: Set<String> = emptySet(),
+): NetworkUpdateFile? {
+    val incremental = files.firstOrNull {
+        it.incrementalFrom != null && currentIncremental.isNotEmpty() &&
+            it.incrementalFrom == currentIncremental && it.sha256 !in blockedIds
+    }
+    return incremental ?: files.firstOrNull { it.incrementalFrom == null }
+}
+
+fun NetworkUpdate.toUpdate(
+    currentIncremental: String,
+    blockedIds: Set<String> = emptySet(),
+): Update? {
+    val file = selectFile(currentIncremental, blockedIds) ?: return null
     val packageFileRanges = file.otaPropertyFiles?.parsePackageFileRanges().orEmpty()
     val payloadMetadataRange = packageFileRanges[Constants.AB_PAYLOAD_METADATA_PATH]
     val payloadRange = packageFileRanges[Constants.AB_PAYLOAD_BIN_PATH]
@@ -84,5 +106,6 @@ fun NetworkUpdate.toUpdate(): Update {
         payloadPropertiesOffset = payloadPropertiesRange?.offset,
         payloadPropertiesSize = payloadPropertiesRange?.size,
         isAvailableOnline = true,
+        isIncremental = file.incrementalFrom != null,
     )
 }

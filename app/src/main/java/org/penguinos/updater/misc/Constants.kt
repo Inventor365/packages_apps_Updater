@@ -18,6 +18,9 @@ object Constants {
     const val PREF_LAST_UPDATE_CHECK = "last_update_check"
     const val PREF_NEEDS_REBOOT_ID = "needs_reboot_id"
 
+    /** sha256 ids of incremental packages that failed to apply; the full package is used. */
+    const val PREF_BLOCKED_INCREMENTAL_IDS = "blocked_incremental_ids"
+
     /**
      * Miscellaneous
      */
