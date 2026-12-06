@@ -16,10 +16,11 @@ import org.penguinos.updater.data.source.network.toUpdate
 import org.penguinos.updater.deviceinfo.DeviceInfoUtils
 import org.penguinos.updater.notifications.NotificationHelper
 import org.penguinos.updater.util.NetworkMonitor
+import org.penguinos.updater.util.VersionUtils
 import java.io.IOException
 
 private const val TAG = "UpdatesRepository"
-
+private val STRICT_CHANNELS = setOf("stable", "official", "beta")
 class UpdatesRepository(
     private val networkMonitor: NetworkMonitor,
     private val notificationHelper: NotificationHelper,
@@ -45,7 +46,13 @@ class UpdatesRepository(
             val currentIncremental = DeviceInfoUtils.buildVersionIncremental
             val blocked = blockedIncrementalIds()
             networkDataSource.fetchUpdates()
-                .mapNotNull { it.toUpdate(currentIncremental, blocked) }
+                .mapNotNull {
+                    it.toUpdate(
+                        currentIncremental = currentIncremental,
+                        blockedIds = blocked,
+                        fallbackSdkLevel = DeviceInfoUtils.sdkLevel,
+                    )
+                }
                 .filter { filterUpdates(it) }
         }
 
@@ -62,17 +69,11 @@ class UpdatesRepository(
         }
 
         withContext(Dispatchers.IO) {
-            // Merge local state into each network update and upsert into the DB.
+            // Upsert server metadata only. Status and path belong to UpdaterController, which
+            // may be writing them right now (a download starting or finishing); a whole-row
+            // replace here would race with it and could drop the path of a downloaded package.
             // Room's observeUpdates() Flow will emit automatically if anything changed.
-            networkUpdates.forEach { networkUpdate ->
-                val local = localUpdates[networkUpdate.downloadId]
-                val update = if (local != null && local.status.persistentStatus > 0) {
-                    networkUpdate.copy(status = local.status, file = local.file)
-                } else {
-                    networkUpdate
-                }
-                localDataSource.addUpdate(update)
-            }
+            networkUpdates.forEach { localDataSource.upsertServerMetadata(it) }
 
             // Delete temp files and DB entries for updates no longer advertised by the server.
             localUpdates.values.filter {
@@ -88,23 +89,78 @@ class UpdatesRepository(
     }
 
     private fun filterUpdates(update: Update): Boolean {
-        val isCurrentBuild = update.timestamp == DeviceInfoUtils.buildDateTimestamp
-        val isOlderBuild = update.timestamp < DeviceInfoUtils.buildDateTimestamp
-
-        if (!DeviceInfoUtils.isDowngradingAllowed && (isOlderBuild || isCurrentBuild)) {
-            Log.d(TAG, "${update.name} is not newer than the current build")
+        val updateType = update.type?.lowercase()
+        val deviceType = DeviceInfoUtils.releaseType.lowercase()
+        if (updateType in STRICT_CHANNELS && deviceType in STRICT_CHANNELS &&
+                updateType != deviceType) {
+            Log.d(TAG, "${update.name} has channel type ${update.type} (device is ${DeviceInfoUtils.releaseType})")
             return false
         }
 
-        if (update.osSdkLevel < DeviceInfoUtils.sdkLevel) {
+        if (DeviceInfoUtils.isDowngradingAllowed) {
+            return true
+        }
+
+        val currentVersion = DeviceInfoUtils.buildVersion
+        val currentTimestamp = DeviceInfoUtils.buildDateTimestamp
+
+        val hasCurrentVersion = currentVersion.isNotBlank()
+        val hasUpdateVersion = update.version.isNotBlank()
+
+        val isNewerVer = hasCurrentVersion && hasUpdateVersion &&
+                VersionUtils.isNewer(update.version, currentVersion)
+        val isOlderVer = hasCurrentVersion && hasUpdateVersion &&
+                VersionUtils.isOlder(update.version, currentVersion)
+        val isSameVer = hasCurrentVersion && hasUpdateVersion &&
+                VersionUtils.isSame(update.version, currentVersion)
+
+        val hasCurrentTime = currentTimestamp > 0
+        val hasUpdateTime = update.timestamp > 0
+
+        val isNewerTime = hasCurrentTime && hasUpdateTime && update.timestamp > currentTimestamp
+        val isOlderTime = hasCurrentTime && hasUpdateTime && update.timestamp < currentTimestamp
+        val isSameTime = hasCurrentTime && hasUpdateTime && update.timestamp == currentTimestamp
+
+        if (isSameVer && isSameTime) {
+            Log.d(TAG, "${update.name} is the current build (version=$currentVersion, timestamp=$currentTimestamp)")
+            return false
+        }
+
+        if (isNewerVer) {
+            Log.d(TAG, "${update.name} is a newer version: ${update.version} > $currentVersion")
+            return true
+        }
+
+        if (isNewerTime) {
+            Log.d(TAG, "${update.name} has newer timestamp: ${update.timestamp} > $currentTimestamp")
+            return true
+        }
+
+        if (isOlderVer && !isNewerTime) {
+            Log.d(TAG, "${update.name} has older version ${update.version} < $currentVersion")
+            return false
+        }
+
+        if (isOlderTime && !isNewerVer) {
+            Log.d(TAG, "${update.name} has older timestamp ${update.timestamp} < $currentTimestamp")
+            return false
+        }
+
+        if (update.osSdkLevel in 1 until DeviceInfoUtils.sdkLevel && !isNewerVer && !isNewerTime) {
             Log.d(TAG, "${update.name} is older than current Android version")
             return false
         }
 
-        if (!update.type.equals(DeviceInfoUtils.releaseType, ignoreCase = true)) {
-            Log.d(TAG, "${update.name} has type ${update.type}")
+        if (isSameVer && !hasUpdateTime) {
+            Log.d(TAG, "${update.name} matches current version $currentVersion")
             return false
         }
+
+        if (isSameTime && !hasUpdateVersion) {
+            Log.d(TAG, "${update.name} matches current timestamp $currentTimestamp")
+            return false
+        }
+
         return true
     }
 }

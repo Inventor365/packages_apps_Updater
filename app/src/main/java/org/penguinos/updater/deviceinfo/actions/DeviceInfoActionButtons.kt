@@ -5,6 +5,7 @@
 
 package org.penguinos.updater.deviceinfo.actions
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +55,10 @@ fun DeviceInfoActionButtons(modifier: Modifier = Modifier) {
             onClick = {
                 val url = context.getString(R.string.menu_changelog_url, DeviceInfoUtils.device)
                 val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-                context.startActivity(intent)
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                }
             },
             colors = buttonColors,
         ) {
@@ -64,7 +68,10 @@ fun DeviceInfoActionButtons(modifier: Modifier = Modifier) {
             onClick = {
                 val url = context.getString(R.string.report_issue_url)
                 val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-                context.startActivity(intent)
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                }
             },
             colors = buttonColors,
         ) {

@@ -5,6 +5,7 @@
 
 package org.penguinos.updater
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -274,11 +275,17 @@ private fun UpdaterOverflowMenu(
     MoreOptionsAction {
         MenuItem(text = stringResource(R.string.show_changelog)) {
             val url = context.getString(R.string.menu_changelog_url, DeviceInfoUtils.device)
-            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            } catch (_: ActivityNotFoundException) {
+            }
         }
         MenuItem(text = stringResource(R.string.report_issues)) {
             val url = context.getString(R.string.report_issue_url)
-            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            } catch (_: ActivityNotFoundException) {
+            }
         }
         MenuItem(text = stringResource(R.string.local_update_import)) { onLocalUpdateClick() }
         MenuItem(text = stringResource(R.string.menu_preferences)) { onPreferencesClick() }
