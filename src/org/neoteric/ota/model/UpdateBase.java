@@ -16,8 +16,6 @@
  */
 package org.neoteric.ota.model;
 
-import java.util.ArrayList;
-
 public class UpdateBase implements UpdateBaseInfo {
 
     private String mName;
@@ -27,6 +25,14 @@ public class UpdateBase implements UpdateBaseInfo {
     private String mVersion;
     private long mFileSize;
     private String mHash;
+    private String mSha256;
+    private String mOsPatchLevel;
+    private int mOsSdkLevel;
+    private String mMaintainer;
+    private String mTelegram;
+    private String mDonate;
+    private String mForum;
+    private String mChangelogUrl;
 
     UpdateBase() {
     }
@@ -38,6 +44,15 @@ public class UpdateBase implements UpdateBaseInfo {
         mTimestamp = update.getTimestamp();
         mVersion = update.getVersion();
         mFileSize = update.getFileSize();
+        mHash = update.getHash();
+        mSha256 = update.getSha256();
+        mOsPatchLevel = update.getOsPatchLevel();
+        mOsSdkLevel = update.getOsSdkLevel();
+        mMaintainer = update.getMaintainer();
+        mTelegram = update.getTelegram();
+        mDonate = update.getDonate();
+        mForum = update.getForum();
+        mChangelogUrl = update.getChangelogUrl();
     }
 
     @Override
@@ -101,5 +116,77 @@ public class UpdateBase implements UpdateBaseInfo {
 
     public void setHash(String hash) {
         mHash = hash;
+    }
+
+    @Override
+    public String getSha256() {
+        return mSha256;
+    }
+
+    public void setSha256(String sha256) {
+        mSha256 = sha256;
+    }
+
+    @Override
+    public String getOsPatchLevel() {
+        return mOsPatchLevel;
+    }
+
+    public void setOsPatchLevel(String osPatchLevel) {
+        mOsPatchLevel = osPatchLevel;
+    }
+
+    @Override
+    public int getOsSdkLevel() {
+        return mOsSdkLevel;
+    }
+
+    public void setOsSdkLevel(int osSdkLevel) {
+        mOsSdkLevel = osSdkLevel;
+    }
+
+    @Override
+    public String getMaintainer() {
+        return mMaintainer;
+    }
+
+    public void setMaintainer(String maintainer) {
+        mMaintainer = maintainer;
+    }
+
+    @Override
+    public String getTelegram() {
+        return mTelegram;
+    }
+
+    public void setTelegram(String telegram) {
+        mTelegram = telegram;
+    }
+
+    @Override
+    public String getDonate() {
+        return mDonate;
+    }
+
+    public void setDonate(String donate) {
+        mDonate = donate;
+    }
+
+    @Override
+    public String getForum() {
+        return mForum;
+    }
+
+    public void setForum(String forum) {
+        mForum = forum;
+    }
+
+    @Override
+    public String getChangelogUrl() {
+        return mChangelogUrl;
+    }
+
+    public void setChangelogUrl(String changelogUrl) {
+        mChangelogUrl = changelogUrl;
     }
 }

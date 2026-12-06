@@ -9,7 +9,7 @@
  *
  *      http://www.apache.org/licenses/LICENSE-2.0
  *
- * Unless required by applicable law or agreed to in writing,
+ * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
  * or implied.
@@ -43,11 +43,11 @@ import androidx.preference.PreferenceViewHolder;
 import org.neoteric.ota.R;
 import org.neoteric.ota.UpdatesActivity;
 import org.neoteric.ota.controller.UpdaterController;
+import org.neoteric.ota.download.PartialDownload;
 import org.neoteric.ota.misc.Constants;
 import org.neoteric.ota.misc.StringGenerator;
 import org.neoteric.ota.misc.Utils;
 import org.neoteric.ota.model.Update;
-import org.neoteric.ota.model.UpdateInfo;
 import org.neoteric.ota.model.UpdateStatus;
 
 import java.text.DateFormat;
@@ -68,7 +68,7 @@ public class UpdaterCardPreference extends Preference {
     private Vibrator mVibrator;
 
     private UpdaterController mUpdaterController;
-    private UpdateInfo mUpdate;
+    private Update mUpdate;
     private String mDownloadId;
 
     private Button mAction;
@@ -122,12 +122,12 @@ public class UpdaterCardPreference extends Preference {
         mBuildSize = (TextView) holder.findViewById(R.id.build_size);
 
         mProgressBar = (ProgressBar) holder.findViewById(R.id.progress_bar);
-        mProgressText =(TextView) holder.findViewById(R.id.progress_text);
+        mProgressText = (TextView) holder.findViewById(R.id.progress_text);
 
         if (mAction == null) return;
         if (mUpdaterController == null || mDownloadId == null) {
             mAction.setEnabled(false);
-            if (mAction != null && mDownloadId == null) {
+            if (mDownloadId == null) {
                 mAction.setText(R.string.action_download);
             }
             if (mOptionsButton != null) mOptionsButton.setVisibility(View.GONE);
@@ -158,7 +158,9 @@ public class UpdaterCardPreference extends Preference {
         boolean activeLayout;
         switch (Utils.getPersistentStatus(mContext)) {
             case UpdateStatus.Persistent.UNKNOWN:
-                activeLayout = mUpdate.getStatus() == UpdateStatus.STARTING;
+                activeLayout = mUpdate.getStatus() == UpdateStatus.STARTING
+                        || mUpdate.getStatus() == UpdateStatus.PAUSED
+                        || mUpdate.getStatus() == UpdateStatus.DOWNLOAD_ERROR;
                 break;
             case UpdateStatus.Persistent.VERIFIED:
                 activeLayout = mUpdate.getStatus() == UpdateStatus.INSTALLING &&
@@ -193,20 +195,29 @@ public class UpdaterCardPreference extends Preference {
 
         if (mUpdaterController.isDownloading()) {
             canDelete = mUpdate.getStatus() != UpdateStatus.STARTING;
-            long length = mUpdate.getFile() != null &&
-                    mUpdate.getStatus() != UpdateStatus.STARTING ?
-                    mUpdate.getFile().length() : 0;
+            long length = downloadInfo.getBytesDownloaded();
+            if (length <= 0 && mUpdate.getFile() != null && mUpdate.getStatus() != UpdateStatus.STARTING) {
+                length = PartialDownload.downloadedBytes(mUpdate.getFile());
+            }
             String downloaded = Utils.readableFileSize(length);
             String total = Utils.readableFileSize(mUpdate.getFileSize());
-            String percentage = NumberFormat.getPercentInstance().format(
-                    downloadInfo.getProgress() / 100.f);
+            int progress = downloadInfo.getProgress();
+            String percentage = NumberFormat.getPercentInstance().format(progress / 100.f);
             long eta = downloadInfo.getEta();
+            long speed = downloadInfo.getSpeed();
             if (mProgressText != null) {
                 if (eta > 0) {
                     CharSequence etaString = StringGenerator.formatETA(mContext, eta * 1000);
+                    if (speed > 0) {
+                        etaString = Utils.readableFileSize(speed) + "/s • " + etaString;
+                    }
                     mProgressText.setText(mContext.getString(
                             R.string.list_download_progress_eta_new, downloaded, total, etaString,
                             percentage));
+                } else if (speed > 0) {
+                    mProgressText.setText(mContext.getString(
+                            R.string.list_download_progress_eta_new, downloaded, total,
+                            Utils.readableFileSize(speed) + "/s", percentage));
                 } else {
                     mProgressText.setText(mContext.getString(
                             R.string.list_download_progress_new, downloaded, total, percentage));
@@ -215,7 +226,7 @@ public class UpdaterCardPreference extends Preference {
             setButtonAction(mAction, Action.PAUSE, mUpdate.getStatus() != UpdateStatus.STARTING);
             if (mProgressBar != null) {
                 mProgressBar.setIndeterminate(mUpdate.getStatus() == UpdateStatus.STARTING);
-                mProgressBar.setProgress(downloadInfo.getProgress());
+                mProgressBar.setProgress(progress);
             }
         } else if (mUpdaterController.isInstallingUpdate()) {
             setButtonAction(mAction, Action.INSTALL, mUpdate.getStatus() == UpdateStatus.INSTALLATION_FAILED);
@@ -235,22 +246,25 @@ public class UpdaterCardPreference extends Preference {
             if (mProgressText != null) mProgressText.setText(R.string.list_verifying_update);
             if (mProgressBar != null) mProgressBar.setIndeterminate(true);
         } else {
-            canDelete = mUpdate.getStatus() != UpdateStatus.STARTING;
-            setButtonAction(mAction, Action.RESUME, !isBusy());
+            canDelete = mUpdate.getFile() != null && PartialDownload.exists(mUpdate.getFile());
+            boolean hasPartial = mUpdate.getFile() != null && PartialDownload.exists(mUpdate.getFile());
+            setButtonAction(mAction, hasPartial ? Action.RESUME : Action.DOWNLOAD, !isBusy());
             long length = (mUpdate.getFile() != null && mUpdate.getStatus() != UpdateStatus.STARTING)
-                    ? mUpdate.getFile().length() : 0;
+                    ? PartialDownload.downloadedBytes(mUpdate.getFile()) : 0;
             String downloaded = Utils.readableFileSize(length);
             String total = Utils.readableFileSize(mUpdate.getFileSize());
-            String percentage = NumberFormat.getPercentInstance().format(
-                    (mUpdaterController.getDownloadInfo() != null ? mUpdaterController.getDownloadInfo().getProgress() : 0) / 100.f);
+            int progress = downloadInfo.getProgress();
+            if (progress == 0 && length > 0 && mUpdate.getFileSize() > 0) {
+                progress = Math.round(length * 100f / mUpdate.getFileSize());
+            }
+            String percentage = NumberFormat.getPercentInstance().format(progress / 100.f);
             if (mProgressText != null) {
                 mProgressText.setText(mContext.getString(R.string.list_download_progress_new,
                         downloaded, total, percentage));
             }
             if (mProgressBar != null) {
                 mProgressBar.setIndeterminate(false);
-                mProgressBar.setProgress(mUpdaterController.getDownloadInfo() != null ?
-                        mUpdaterController.getDownloadInfo().getProgress() : 0);
+                mProgressBar.setProgress(progress);
             }
         }
 
@@ -300,15 +314,14 @@ public class UpdaterCardPreference extends Preference {
                 button.setText(R.string.action_pause);
                 button.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_pause, 0, 0, 0);
                 button.setEnabled(enabled);
-                clickListener = enabled ? view -> mUpdaterController.pauseDownload()
-                        : null;
+                clickListener = enabled ? view -> mUpdaterController.pauseDownload() : null;
                 break;
             case RESUME: {
                 button.setText(R.string.action_resume);
                 button.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_updateui_resume, 0, 0, 0);
                 button.setEnabled(enabled);
                 final boolean canInstall = Utils.canInstall(mUpdate) ||
-                        (mUpdate.getFile() != null && mUpdate.getFile().length() == mUpdate.getFileSize());
+                        (mUpdate.getFile() != null && PartialDownload.exists(mUpdate.getFile()));
                 clickListener = enabled ? view -> {
                     if (canInstall) {
                         mUpdaterController.resumeDownload();

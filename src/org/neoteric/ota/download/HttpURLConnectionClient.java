@@ -35,7 +35,11 @@ import java.util.regex.Pattern;
 
 public class HttpURLConnectionClient implements DownloadClient {
 
-    private final static String TAG = "HttpURLConnectionClient";
+    private static final String TAG = "HttpURLConnectionClient";
+    private static final int MAX_REDIRECTS = 10;
+    private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final int READ_TIMEOUT_MS = 30000;
+
     private final File mDestination;
     private final DownloadClient.ProgressListener mProgressListener;
     private final DownloadClient.DownloadCallback mCallback;
@@ -48,12 +52,11 @@ public class HttpURLConnectionClient implements DownloadClient {
                             DownloadClient.DownloadCallback callback,
                             boolean useDuplicateLinks) throws IOException {
         mClient = (HttpURLConnection) new URL(url).openConnection();
-        setExtraHeaders();
+        setExtraHeaders(mClient);
         mDestination = destination;
         mProgressListener = progressListener;
         mCallback = callback;
         mUseDuplicateLinks = useDuplicateLinks;
-        setExtraHeaders();
     }
 
     private static boolean isSuccessCode(int statusCode) {
@@ -68,12 +71,18 @@ public class HttpURLConnectionClient implements DownloadClient {
         return statusCode == 206;
     }
 
-    private void setExtraHeaders() {
-        mClient.setRequestProperty("User-Agent", "org.neoteric.ota");
+    private static void setExtraHeaders(HttpURLConnection client) {
+        client.setRequestProperty("User-Agent", "org.neoteric.ota");
+        client.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
+        client.setRequestProperty("Pragma", "no-cache");
+        client.setRequestProperty("Accept-Encoding", "identity");
+        client.setUseCaches(false);
+        client.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        client.setReadTimeout(READ_TIMEOUT_MS);
     }
 
     @Override
-    public void start() {
+    public synchronized void start() {
         if (mDownloadThread != null) {
             Log.e(TAG, "Already downloading");
             return;
@@ -82,7 +91,7 @@ public class HttpURLConnectionClient implements DownloadClient {
     }
 
     @Override
-    public void resume() {
+    public synchronized void resume() {
         if (mDownloadThread != null) {
             Log.e(TAG, "Already downloading");
             return;
@@ -91,7 +100,7 @@ public class HttpURLConnectionClient implements DownloadClient {
     }
 
     @Override
-    public void cancel() {
+    public synchronized void cancel() {
         if (mDownloadThread == null) {
             Log.e(TAG, "Not downloading");
             return;
@@ -115,7 +124,6 @@ public class HttpURLConnectionClient implements DownloadClient {
             Log.wtf(TAG, "Already downloading");
             return;
         }
-
         mDownloadThread = new DownloadThread(resume);
         mDownloadThread.start();
     }
@@ -144,14 +152,8 @@ public class HttpURLConnectionClient implements DownloadClient {
         private void calculateSpeed(boolean justResumed) {
             final long millis = SystemClock.elapsedRealtime();
             if (justResumed) {
-                // If we don't start over with these after resumption, we get huge numbers for
-                // ETA since the delta will grow, resulting in a very low speed
                 mLastMillis = millis;
-                mSpeed = -1; // we don't want the moving avg with values from who knows when
-
-                // need to do this as well, otherwise the second time we call calculateSpeed(),
-                // the difference (mTotalBytesRead - mCurSampleBytes) will be larger than expected,
-                // resulting in a higher speed calculation
+                mSpeed = -1;
                 mCurSampleBytes = mTotalBytesRead;
                 return;
             }
@@ -163,7 +165,6 @@ public class HttpURLConnectionClient implements DownloadClient {
                 } else {
                     mSpeed = ((mSpeed * 3) + curSpeed) / 4;
                 }
-
                 mLastMillis = millis;
                 mCurSampleBytes = mTotalBytesRead;
             }
@@ -179,15 +180,13 @@ public class HttpURLConnectionClient implements DownloadClient {
             String range = mClient.getRequestProperty("Range");
             mClient.disconnect();
             mClient = (HttpURLConnection) newUrl.openConnection();
-            setExtraHeaders();
+            setExtraHeaders(mClient);
             if (range != null) {
                 mClient.setRequestProperty("Range", range);
             }
         }
 
-        private void handleDuplicateLinks() throws IOException {
-            String protocol = mClient.getURL().getProtocol();
-
+        private void followRedirects() throws IOException {
             class DuplicateLink {
                 private final String mUrl;
                 private final int mPriority;
@@ -198,57 +197,59 @@ public class HttpURLConnectionClient implements DownloadClient {
             }
 
             PriorityQueue<DuplicateLink> duplicates = null;
+            int redirects = 0;
 
-            for (Map.Entry<String, List<String>> entry : mClient.getHeaderFields().entrySet()) {
-                if ("Link".equalsIgnoreCase((entry.getKey()))) {
-                    duplicates = new PriorityQueue<>(entry.getValue().size(),
-                            Comparator.comparingInt(d -> d.mPriority));
-
-                    // https://tools.ietf.org/html/rfc6249
-                    // https://tools.ietf.org/html/rfc5988#section-5
-                    String regex = "(?i)<(.+)>\\s*;\\s*rel=duplicate(?:.*pri=([0-9]+).*|.*)?";
-                    Pattern pattern = Pattern.compile(regex);
-                    for (String field : entry.getValue()) {
-                        Matcher matcher = pattern.matcher(field);
-                        if (matcher.matches()) {
-                            String url = matcher.group(1);
-                            String pri = matcher.group(2);
-                            int priority = pri != null ? Integer.parseInt(pri) : 999999;
-                            duplicates.add(new DuplicateLink(url, priority));
-                            Log.d(TAG, "Adding duplicate link " + url);
-                        } else {
-                            Log.d(TAG, "Ignoring link " + field);
+            while (isRedirectCode(mClient.getResponseCode())) {
+                if (redirects++ >= MAX_REDIRECTS) {
+                    throw new IOException("Too many redirects");
+                }
+                if (mUseDuplicateLinks) {
+                    for (Map.Entry<String, List<String>> entry : mClient.getHeaderFields().entrySet()) {
+                        if ("Link".equalsIgnoreCase(entry.getKey())) {
+                            if (duplicates == null) {
+                                duplicates = new PriorityQueue<>(entry.getValue().size(),
+                                        Comparator.comparingInt(d -> d.mPriority));
+                            }
+                            String regex = "(?i)<(.+)>\\s*;\\s*rel=duplicate(?:.*pri=([0-9]+).*|.*)?";
+                            Pattern pattern = Pattern.compile(regex);
+                            for (String field : entry.getValue()) {
+                                Matcher matcher = pattern.matcher(field);
+                                if (matcher.matches()) {
+                                    String url = matcher.group(1);
+                                    String pri = matcher.group(2);
+                                    int priority = pri != null ? Integer.parseInt(pri) : 999999;
+                                    duplicates.add(new DuplicateLink(url, priority));
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            String newUrl = mClient.getHeaderField("Location");
-            for (; ; ) {
-                try {
-                    URL url = new URL(newUrl);
-                    if (!url.getProtocol().equals(protocol)) {
-                        // If we hadn't handled duplicate links, we wouldn't have
-                        // used this url.
-                        throw new IOException("Protocol changes are not allowed");
-                    }
-                    Log.d(TAG, "Downloading from " + newUrl);
-                    changeClientUrl(url);
-                    mClient.setConnectTimeout(5000);
-                    mClient.connect();
-                    if (!isSuccessCode(mClient.getResponseCode())) {
-                        throw new IOException("Server replied with " + mClient.getResponseCode());
-                    }
-                    return;
-                } catch (IOException e) {
-                    if (duplicates != null && !duplicates.isEmpty()) {
-                        DuplicateLink link = duplicates.poll();
-                        if (link != null) {
-                            duplicates.remove(link);
-                            newUrl = link.mUrl;
-                            Log.e(TAG, "Using duplicate link " + link.mUrl, e);
+                String location = mClient.getHeaderField("Location");
+                if (location == null || location.isEmpty()) {
+                    throw new IOException("Redirect without Location header");
+                }
+
+                URL nextUrl = new URL(mClient.getURL(), location);
+                while (true) {
+                    try {
+                        changeClientUrl(nextUrl);
+                        mClient.setInstanceFollowRedirects(false);
+                        mClient.connect();
+                        int code = mClient.getResponseCode();
+                        if (isRedirectCode(code) || isSuccessCode(code)) {
+                            break;
                         }
-                    } else {
+                        throw new IOException("Server replied with " + code);
+                    } catch (IOException e) {
+                        if (duplicates != null && !duplicates.isEmpty()) {
+                            DuplicateLink link = duplicates.poll();
+                            if (link != null) {
+                                nextUrl = new URL(link.mUrl);
+                                Log.w(TAG, "Falling back to duplicate link " + link.mUrl, e);
+                                continue;
+                            }
+                        }
                         throw e;
                     }
                 }
@@ -259,12 +260,12 @@ public class HttpURLConnectionClient implements DownloadClient {
         public void run() {
             boolean justResumed = false;
             try {
-                mClient.setInstanceFollowRedirects(!mUseDuplicateLinks);
+                mClient.setInstanceFollowRedirects(false);
                 mClient.connect();
                 int responseCode = mClient.getResponseCode();
 
-                if (mUseDuplicateLinks && isRedirectCode(responseCode)) {
-                    handleDuplicateLinks();
+                if (isRedirectCode(responseCode)) {
+                    followRedirects();
                     responseCode = mClient.getResponseCode();
                 }
 
@@ -280,19 +281,23 @@ public class HttpURLConnectionClient implements DownloadClient {
                     return;
                 }
 
+                long expectedLength = mClient.getContentLengthLong();
+                long sessionBytesRead = 0;
+
                 try (
                         InputStream inputStream = mClient.getInputStream();
                         OutputStream outputStream = new FileOutputStream(mDestination, mResume)
                 ) {
-                    mTotalBytes = mClient.getContentLength() + mTotalBytesRead;
+                    mTotalBytes = expectedLength >= 0 ? expectedLength + mTotalBytesRead : -1;
                     byte[] b = new byte[8192];
                     int count;
                     while (!isInterrupted() && (count = inputStream.read(b)) > 0) {
                         outputStream.write(b, 0, count);
+                        sessionBytesRead += count;
                         mTotalBytesRead += count;
                         calculateSpeed(justResumed);
                         calculateEta();
-                        justResumed = false; // otherwise we will never get speed and ETA again
+                        justResumed = false;
                         if (mProgressListener != null) {
                             mProgressListener.update(mTotalBytesRead, mTotalBytes, mSpeed, mEta);
                         }
@@ -305,6 +310,10 @@ public class HttpURLConnectionClient implements DownloadClient {
 
                     if (isInterrupted()) {
                         mCallback.onFailure(true);
+                    } else if (expectedLength >= 0 && sessionBytesRead != expectedLength) {
+                        Log.e(TAG, "Truncated stream: got " + sessionBytesRead
+                                + " of " + expectedLength + " bytes");
+                        mCallback.onFailure(false);
                     } else {
                         mCallback.onSuccess();
                     }
@@ -314,6 +323,11 @@ public class HttpURLConnectionClient implements DownloadClient {
                 mCallback.onFailure(isInterrupted());
             } finally {
                 mClient.disconnect();
+                synchronized (HttpURLConnectionClient.this) {
+                    if (mDownloadThread == this) {
+                        mDownloadThread = null;
+                    }
+                }
             }
         }
     }

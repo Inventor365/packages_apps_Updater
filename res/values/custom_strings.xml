@@ -124,4 +124,33 @@
     <string name="fetch_changelog_failed">Failed to fetch changelog</string>
     <string name="fetch_changelog_title">Changelog</string>
     <string name="fetch_changelog_progress">Fetching changelog\u2026</string>
+
+    <!-- OTA & Changelog URLs -->
+    <string name="updater_server_url" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/refs/heads/neoteric/{device}.json</string>
+    <string name="updater_server_url_fallback" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/refs/heads/neoteric/{device}/ota.json</string>
+    <string name="changelog_url" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/refs/heads/neoteric/changelog_{date}.txt</string>
+    <string name="changelog_url_locale" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/refs/heads/neoteric/changelog_{date}-{lang}-r{country}.txt</string>
+    <string name="changelog_url_device" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/refs/heads/neoteric/changelog_{device}.txt</string>
+    <string name="menu_changelog_url" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/refs/heads/neoteric/changelog.txt</string>
+
+    <!-- Verification & install failures -->
+    <string name="verification_error_space">Not enough free storage</string>
+    <string name="verification_error_missing">Update package is missing</string>
+    <string name="verification_error_incomplete">Download is incomplete</string>
+    <string name="verification_error_corrupt">Not a valid update package</string>
+    <string name="verification_error_wrong_device">This package is for a different device</string>
+    <string name="verification_error_hash">Checksum doesn\'t match the update server</string>
+    <string name="verification_error_untrusted_key">Signed with a key this build doesn\'t trust</string>
+    <string name="verification_error_signature">Package signature is invalid</string>
+    <string name="verification_error_interrupted">Verification was interrupted</string>
+    <string name="install_error_prepare">The update package couldn\'t be read</string>
+    <string name="install_error_space">Not enough free storage to install the update</string>
+    <string name="install_error_downgrade">The update is older than the installed system</string>
+    <string name="install_error_security_patch">The update has an older security patch than the installed system, so installing it would erase your data</string>
+    <string name="install_error_signature">The update isn\'t signed with a key this system trusts</string>
+    <string name="install_error_package">The update package is damaged. Delete it and download it again.</string>
+    <string name="install_error_postinstall">The last step of installing the update failed</string>
+    <string name="install_error_device">The system partitions couldn\'t be updated</string>
+    <string name="install_error_busy">Another update is already being installed</string>
+    <string name="install_error_generic">The system update service reported an error</string>
 </resources>

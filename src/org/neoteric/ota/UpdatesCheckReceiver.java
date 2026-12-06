@@ -37,6 +37,7 @@ import org.neoteric.ota.model.UpdateStatus;
 import java.io.File;
 import java.io.IOException;
 import java.util.Date;
+import java.util.List;
 import java.util.UUID;
 
 public class UpdatesCheckReceiver extends BroadcastReceiver {
@@ -128,7 +129,6 @@ public class UpdatesCheckReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(final Context context, Intent intent) {
         if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
-            // Set a repeating alarm on boot to check for new updates once per day
             scheduleRepeatingUpdatesCheck(context);
         }
 
@@ -138,12 +138,28 @@ public class UpdatesCheckReceiver extends BroadcastReceiver {
             return;
         }
 
+        List<String> urls = Utils.getJsonUrls(context);
+        if (urls.isEmpty()) {
+            scheduleUpdatesCheck(context);
+            return;
+        }
+        tryFetch(context, urls, 0);
+    }
+
+    private void tryFetch(final Context context, final List<String> urls, final int index) {
         final File json = Utils.getCachedUpdateList(context);
         final File jsonNew = new File(json.getAbsolutePath() + UUID.randomUUID());
-        String url = Utils.getJsonURL();
+        final String url = urls.get(index);
+
         DownloadClient.DownloadCallback callback = new DownloadClient.DownloadCallback() {
             @Override
             public void onFailure(boolean cancelled) {
+                //noinspection ResultOfMethodCallIgnored
+                jsonNew.delete();
+                if (!cancelled && index + 1 < urls.size()) {
+                    tryFetch(context, urls, index + 1);
+                    return;
+                }
                 Log.e(TAG, "Could not download updates list, scheduling new check");
                 scheduleUpdatesCheck(context);
             }
@@ -159,10 +175,14 @@ public class UpdatesCheckReceiver extends BroadcastReceiver {
                         showNotification(context);
                         updateRepeatingUpdatesCheck(context);
                     }
-                    jsonNew.renameTo(json);
-                    // In case we set a one-shot check because of a previous failure
+                    if (!jsonNew.renameTo(json)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        jsonNew.delete();
+                    }
                     cancelUpdatesCheck(context);
                 } catch (IOException | JSONException e) {
+                    //noinspection ResultOfMethodCallIgnored
+                    jsonNew.delete();
                     Log.e(TAG, "Could not parse list, scheduling new check", e);
                     scheduleUpdatesCheck(context);
                 }
@@ -177,6 +197,12 @@ public class UpdatesCheckReceiver extends BroadcastReceiver {
                     .build();
             downloadClient.start();
         } catch (IOException e) {
+            //noinspection ResultOfMethodCallIgnored
+            jsonNew.delete();
+            if (index + 1 < urls.size()) {
+                tryFetch(context, urls, index + 1);
+                return;
+            }
             Log.e(TAG, "Could not fetch list, scheduling new check", e);
             scheduleUpdatesCheck(context);
         }

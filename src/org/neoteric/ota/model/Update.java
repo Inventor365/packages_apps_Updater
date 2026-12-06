@@ -16,6 +16,9 @@
  */
 package org.neoteric.ota.model;
 
+import org.neoteric.ota.util.InstallFailure;
+import org.neoteric.ota.util.PackageVerifier;
+
 import java.io.File;
 
 public class Update extends UpdateBase implements UpdateInfo {
@@ -24,12 +27,8 @@ public class Update extends UpdateBase implements UpdateInfo {
 
     private UpdateStatus mStatus = UpdateStatus.UNKNOWN;
     private File mFile;
-    private int mProgress;
-    private long mEta;
-    private long mSpeed;
-    private int mInstallProgress;
-    private boolean mIsFinalizing;
-    private String mHash;
+    private PackageVerifier.Failure mVerificationFailure;
+    private InstallFailure mInstallFailure;
 
     public Update() {
     }
@@ -38,7 +37,11 @@ public class Update extends UpdateBase implements UpdateInfo {
         super(update);
         mStatus = update.getStatus();
         mFile = update.getFile();
-        mHash = update.getHash();
+        if (update instanceof Update) {
+            Update src = (Update) update;
+            mVerificationFailure = src.mVerificationFailure;
+            mInstallFailure = src.mInstallFailure;
+        }
     }
 
     @Override
@@ -59,12 +62,19 @@ public class Update extends UpdateBase implements UpdateInfo {
         mFile = file;
     }
 
-    @Override
-    public String getHash() {
-        return mHash;
+    public PackageVerifier.Failure getVerificationFailure() {
+        return mVerificationFailure;
     }
 
-    public void setHash(String hash) {
-        mHash = hash;
+    public void setVerificationFailure(PackageVerifier.Failure failure) {
+        mVerificationFailure = failure;
+    }
+
+    public InstallFailure getInstallFailure() {
+        return mInstallFailure;
+    }
+
+    public void setInstallFailure(InstallFailure failure) {
+        mInstallFailure = failure;
     }
 }

@@ -16,8 +16,6 @@
  */
 package org.neoteric.ota.model;
 
-import java.util.ArrayList;
-
 public interface UpdateBaseInfo {
     String getName();
 
@@ -32,4 +30,20 @@ public interface UpdateBaseInfo {
     long getFileSize();
 
     String getHash();
+
+    String getSha256();
+
+    String getOsPatchLevel();
+
+    int getOsSdkLevel();
+
+    String getMaintainer();
+
+    String getTelegram();
+
+    String getDonate();
+
+    String getForum();
+
+    String getChangelogUrl();
 }

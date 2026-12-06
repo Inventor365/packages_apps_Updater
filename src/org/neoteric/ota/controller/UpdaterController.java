@@ -19,6 +19,8 @@ package org.neoteric.ota.controller;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
@@ -26,10 +28,12 @@ import android.util.Log;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 
 import org.neoteric.ota.download.DownloadClient;
+import org.neoteric.ota.download.PartialDownload;
 import org.neoteric.ota.misc.Utils;
 import org.neoteric.ota.model.Update;
 import org.neoteric.ota.model.UpdateInfo;
 import org.neoteric.ota.model.UpdateStatus;
+import org.neoteric.ota.util.PackageVerifier;
 
 import java.io.File;
 import java.io.IOException;
@@ -43,20 +47,24 @@ public class UpdaterController {
     public static final String ACTION_UPDATE_STATUS = "action_update_status_change";
     public static final String ACTION_NETWORK_UNAVAILABLE = "action_network_unavailable";
     public static final String EXTRA_STATUS = "extra_status";
+
     private static final int MAX_REPORT_INTERVAL_MS = 1000;
+    private static final long MIN_FREE_BYTES = 512L * 1024 * 1024;
+
     @SuppressLint("StaticFieldLeak")
     private static UpdaterController sUpdaterController;
+
     private final String TAG = "UpdaterController";
     private final Context mContext;
     private final LocalBroadcastManager mBroadcastManager;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private final DownloadInfo mDownloadInfo = new DownloadInfo();
     private final InstallInfo mInstallInfo = new InstallInfo();
 
     private final PowerManager.WakeLock mWakeLock;
-
     private final File mDownloadRoot;
 
-    private boolean mVerifyingUpdate = false;
+    private volatile boolean mVerifyingUpdate = false;
     private final DownloadEntry mDownloadEntry = new DownloadEntry();
 
     private UpdaterController(Context context) {
@@ -76,36 +84,28 @@ public class UpdaterController {
     }
 
     void notifyUpdateChange(UpdateStatus status) {
-        new Thread(() -> {
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
+        mMainHandler.post(() -> {
             Intent intent = new Intent();
             intent.setAction(ACTION_UPDATE_STATUS);
             intent.putExtra(EXTRA_STATUS, status);
             mBroadcastManager.sendBroadcast(intent);
-        }).start();
+        });
     }
 
     public void notifyNetworkUnavailable() {
-        new Thread(() -> {
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
+        mMainHandler.post(() -> {
             Intent intent = new Intent();
             intent.setAction(ACTION_NETWORK_UNAVAILABLE);
             mBroadcastManager.sendBroadcast(intent);
-        }).start();
+        });
     }
 
     private void notifyUpdateDelete() {
-        Intent intent = new Intent();
-        intent.setAction(ACTION_UPDATE_REMOVED);
-        mBroadcastManager.sendBroadcast(intent);
+        mMainHandler.post(() -> {
+            Intent intent = new Intent();
+            intent.setAction(ACTION_UPDATE_REMOVED);
+            mBroadcastManager.sendBroadcast(intent);
+        });
     }
 
     private void notifyDownloadProgress() {
@@ -121,7 +121,7 @@ public class UpdaterController {
     }
 
     private void tryReleaseWakelock() {
-        if (!hasActiveDownloads()) {
+        if (!hasActiveDownloads() && !mVerifyingUpdate && mWakeLock.isHeld()) {
             mWakeLock.release();
         }
     }
@@ -150,13 +150,14 @@ public class UpdaterController {
                 if (contentLength != null) {
                     try {
                         long size = Long.parseLong(contentLength);
-                        if (mDownloadEntry.mUpdate.getFileSize() < size) {
+                        if (size > 0 && mDownloadEntry.mUpdate.getFileSize() != size) {
                             mDownloadEntry.mUpdate.setFileSize(size);
                         }
                     } catch (NumberFormatException e) {
-                        Log.e(TAG, "Could not get content-length");
+                        Log.e(TAG, "Could not parse content-length: " + contentLength);
                     }
                 }
+                mDownloadEntry.mUpdate.setVerificationFailure(null);
                 mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOADING);
                 Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.DOWNLOADING);
                 notifyUpdateChange(UpdateStatus.DOWNLOADING);
@@ -165,6 +166,11 @@ public class UpdaterController {
             @Override
             public void onSuccess() {
                 Log.d(TAG, "Download complete");
+                if (mDownloadEntry.mUpdate == null) {
+                    removeDownloadClient(mDownloadEntry);
+                    tryReleaseWakelock();
+                    return;
+                }
                 mDownloadEntry.mUpdate.setStatus(UpdateStatus.VERIFYING);
                 removeDownloadClient(mDownloadEntry);
                 verifyUpdateAsync();
@@ -174,15 +180,27 @@ public class UpdaterController {
 
             @Override
             public void onFailure(boolean cancelled) {
+                removeDownloadClient(mDownloadEntry);
                 if (cancelled) {
-                    Log.d(TAG, "Download cancelled");
-                    // Already notified
+                    Log.d(TAG, "Download cancelled/paused");
                 } else {
-                    Log.e(TAG, "Download failed");
-                    removeDownloadClient(mDownloadEntry);
-                    mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
+                    Log.e(TAG, "Download failed; keeping verified partial parts for resume");
+                    if (mDownloadEntry.mUpdate != null) {
+                        File file = mDownloadEntry.mUpdate.getFile();
+                        if (file != null && PartialDownload.exists(file)) {
+                            long downloaded = PartialDownload.downloadedBytes(file);
+                            long total = mDownloadEntry.mUpdate.getFileSize();
+                            mDownloadInfo.setBytesDownloaded(downloaded);
+                            if (total > 0) {
+                                mDownloadInfo.setProgress(Math.round(downloaded * 100f / total));
+                            }
+                            Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.DOWNLOADING);
+                        }
+                        mDownloadInfo.setEta(0);
+                        mDownloadInfo.setSpeed(0);
+                        mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
+                    }
                     notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
-                    removeUpdate(true);
                 }
                 tryReleaseWakelock();
             }
@@ -192,7 +210,7 @@ public class UpdaterController {
     private DownloadClient.ProgressListener getProgressListener() {
         return new DownloadClient.ProgressListener() {
             private long mLastUpdate = 0;
-            private int mProgress = 0;
+            private int mProgress = -1;
 
             @Override
             public void update(long bytesRead, long contentLength, long speed, long eta) {
@@ -209,10 +227,12 @@ public class UpdaterController {
                 }
                 final long now = SystemClock.elapsedRealtime();
                 int progress = Math.round(bytesRead * 100f / contentLength);
-                if (progress != mProgress || mLastUpdate - now > MAX_REPORT_INTERVAL_MS) {
+                if (progress != mProgress || now - mLastUpdate > MAX_REPORT_INTERVAL_MS) {
                     mProgress = progress;
                     mLastUpdate = now;
+                    mDownloadInfo.setBytesDownloaded(bytesRead);
                     mDownloadInfo.setProgress(progress);
+                    mDownloadInfo.setSpeed(speed);
                     mDownloadInfo.setEta(eta);
                     notifyDownloadProgress();
                 }
@@ -228,81 +248,143 @@ public class UpdaterController {
         return mInstallInfo;
     }
 
-    @SuppressLint("SetWorldReadable")
+    @SuppressLint({"SetWorldReadable", "WakelockTimeout"})
     private void verifyUpdateAsync() {
+        if (mVerifyingUpdate) {
+            return;
+        }
         mVerifyingUpdate = true;
+        mWakeLock.acquire();
         new Thread(() -> {
-            if (mDownloadEntry.mUpdate != null) {
-                File file = mDownloadEntry.mUpdate.getFile();
+            try {
+                Update update = mDownloadEntry.mUpdate;
+                if (update == null) {
+                    return;
+                }
+                File file = update.getFile();
+                PackageVerifier.Result result = PackageVerifier.verify(
+                        file,
+                        update.getFileSize(),
+                        update.getSha256(),
+                        update.getHash(),
+                        true,
+                        Utils.getDeviceNames()
+                );
+
                 UpdateStatus status;
-                if (file.exists() && verifyPackage(file, mDownloadEntry.mUpdate.getHash())) {
-                    file.setReadable(true, false);
+                if (result.isVerified()) {
+                    if (file != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        file.setReadable(true, false);
+                    }
+                    update.setVerificationFailure(null);
                     Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.VERIFIED);
                     status = UpdateStatus.VERIFIED;
                 } else {
-                    Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.UNKNOWN);
-                    resetDownloadInfo();
-                    status = UpdateStatus.VERIFICATION_FAILED;
+                    PackageVerifier.Failure failure = result.getFailure();
+                    update.setVerificationFailure(failure);
+                    if (failure != null && failure.getKeepsPackage() && file != null && PartialDownload.exists(file)) {
+                        long downloaded = PartialDownload.downloadedBytes(file);
+                        mDownloadInfo.setBytesDownloaded(downloaded);
+                        if (update.getFileSize() > 0) {
+                            mDownloadInfo.setProgress(Math.round(downloaded * 100f / update.getFileSize()));
+                        }
+                        Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.DOWNLOADING);
+                        status = UpdateStatus.DOWNLOAD_ERROR;
+                    } else {
+                        if (file != null) {
+                            PartialDownload.deleteQuietly(file);
+                        }
+                        Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.UNKNOWN);
+                        resetDownloadInfo();
+                        status = UpdateStatus.VERIFICATION_FAILED;
+                    }
                 }
-                mDownloadEntry.mUpdate.setStatus(status);
+                update.setStatus(status);
                 mVerifyingUpdate = false;
                 notifyUpdateChange(status);
+            } finally {
+                mVerifyingUpdate = false;
+                tryReleaseWakelock();
             }
-        }).start();
-    }
-
-    private boolean verifyPackage(File file, String hash) {
-        try {
-            if (Utils.calculateMD5(file).equals(hash)) {
-                Log.d(TAG, "Verification successful");
-                return true;
-            } else {
-                throw new Exception("MD5 mismatch");
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "Verification failed", e);
-            if (file.exists()) {
-                file.delete();
-            } else {
-                // The download was probably stopped. Exit silently
-                Log.e(TAG, "Error while verifying the file", e);
-            }
-            return false;
-        }
+        }, "UpdaterVerify").start();
     }
 
     public void addUpdate(final UpdateInfo updateInfo) {
         if (mDownloadEntry.isValid()) {
-            Log.d(TAG, "Download (" + updateInfo.getDownloadId() + ") already added");
+            Update existing = mDownloadEntry.mUpdate;
+            if (Objects.equals(existing.getDownloadId(), updateInfo.getDownloadId())
+                    && (isDownloading() || isVerifyingUpdate() || isInstallingUpdate()
+                    || existing.getStatus() == UpdateStatus.VERIFIED
+                    || existing.getStatus() == UpdateStatus.PAUSED
+                    || existing.getStatus() == UpdateStatus.DOWNLOAD_ERROR)) {
+                Log.d(TAG, "Updating metadata for active download " + updateInfo.getDownloadId());
+                existing.setDownloadUrl(updateInfo.getDownloadUrl());
+                existing.setVersion(updateInfo.getVersion());
+                existing.setOsPatchLevel(updateInfo.getOsPatchLevel());
+                existing.setOsSdkLevel(updateInfo.getOsSdkLevel());
+                existing.setMaintainer(updateInfo.getMaintainer());
+                existing.setTelegram(updateInfo.getTelegram());
+                existing.setDonate(updateInfo.getDonate());
+                existing.setForum(updateInfo.getForum());
+                existing.setChangelogUrl(updateInfo.getChangelogUrl());
+                return;
+            }
+            Log.d(TAG, "Replacing update (" + existing.getDownloadId() + " -> " + updateInfo.getDownloadId() + ")");
         } else {
             Log.d(TAG, "Adding download: " + updateInfo.getDownloadId());
         }
+
         Update update = new Update(updateInfo);
         mDownloadEntry.setUpdate(update);
-        if (Utils.getPersistentStatus(mContext) == UpdateStatus.Persistent.VERIFIED) {
-            File destination = new File(mDownloadRoot, update.getName());
-            if (destination.exists()){
+        File destination = update.getFile() != null
+                ? update.getFile()
+                : new File(mDownloadRoot, update.getName());
+
+        int persistent = Utils.getPersistentStatus(mContext);
+        if (persistent == UpdateStatus.Persistent.VERIFIED) {
+            if (destination.exists()) {
                 update.setFile(destination);
-                if((Utils.isABDevice() && isInstallingABUpdate()) || update.getDownloadId().equals(Update.LOCAL_ID)){
+                if ((Utils.isABDevice() && isInstallingABUpdate())
+                        || Update.LOCAL_ID.equals(update.getDownloadId())) {
                     update.setStatus(UpdateStatus.INSTALLING);
-                }else{
+                } else {
+                    update.setStatus(UpdateStatus.VERIFYING);
                     verifyUpdateAsync();
-                    Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.DOWNLOADING);
-                    update.setStatus(UpdateStatus.DOWNLOADED);
                     notifyUpdateChange(UpdateStatus.VERIFYING);
+                    return;
                 }
-            }else{
+            } else {
                 update.setStatus(UpdateStatus.UNKNOWN);
                 Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.UNKNOWN);
             }
-        }else if (Utils.getPersistentStatus(mContext) == UpdateStatus.Persistent.DOWNLOADING && isDownloading()) {
-            File destination = new File(mDownloadRoot, update.getName());
+        } else if ((persistent == UpdateStatus.Persistent.DOWNLOADING
+                || persistent == UpdateStatus.Persistent.STARTING_DOWNLOAD) && isDownloading()) {
             update.setFile(destination);
-            update.setStatus(UpdateStatus.DOWNLOADING);
-        } else if (Utils.getPersistentStatus(mContext) == UpdateStatus.Persistent.STARTING_DOWNLOAD && isDownloading()) {
-            File destination = new File(mDownloadRoot, update.getName());
+            update.setStatus(persistent == UpdateStatus.Persistent.STARTING_DOWNLOAD
+                    ? UpdateStatus.STARTING : UpdateStatus.DOWNLOADING);
+        } else if (PartialDownload.exists(destination)) {
             update.setFile(destination);
-            update.setStatus(UpdateStatus.STARTING);
+            if (destination.exists() && update.getFileSize() > 0
+                    && destination.length() >= update.getFileSize()) {
+                update.setStatus(UpdateStatus.VERIFYING);
+                verifyUpdateAsync();
+                notifyUpdateChange(UpdateStatus.VERIFYING);
+                return;
+            } else {
+                long downloaded = PartialDownload.downloadedBytes(destination);
+                if (downloaded > 0) {
+                    mDownloadInfo.setBytesDownloaded(downloaded);
+                    if (update.getFileSize() > 0) {
+                        mDownloadInfo.setProgress(Math.round(downloaded * 100f / update.getFileSize()));
+                    }
+                    Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.DOWNLOADING);
+                    update.setStatus(UpdateStatus.PAUSED);
+                } else {
+                    update.setStatus(UpdateStatus.UNKNOWN);
+                    Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.UNKNOWN);
+                }
+            }
         } else {
             update.setStatus(UpdateStatus.UNKNOWN);
             Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.UNKNOWN);
@@ -313,19 +395,58 @@ public class UpdaterController {
     private void resetDownloadInfo() {
         mDownloadInfo.setProgress(0);
         mDownloadInfo.setEta(0);
+        mDownloadInfo.setSpeed(0);
+        mDownloadInfo.setBytesDownloaded(0);
     }
 
+    private boolean hasRoomForDownload(Update update, File destination) {
+        if (!mDownloadRoot.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            mDownloadRoot.mkdirs();
+        }
+        long downloaded = destination != null ? PartialDownload.downloadedBytes(destination) : 0;
+        long remaining = update.getFileSize() - downloaded;
+        if (remaining <= 0) {
+            return true;
+        }
+        return mDownloadRoot.getUsableSpace() >= remaining + MIN_FREE_BYTES;
+    }
+
+    @SuppressLint("WakelockTimeout")
     public void startDownload() {
-        if (isDownloading()) {
-            Log.d(TAG, "Already started");
+        if (isDownloading() || isVerifyingUpdate()) {
+            Log.d(TAG, "Already downloading or verifying");
             return;
         }
         if (mDownloadEntry.mUpdate == null) return;
-        Log.d(TAG, "Starting download");
-        resetDownloadInfo();
-        Utils.cleanupDownloadsDir(mContext);
+
+        if (!mDownloadRoot.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            mDownloadRoot.mkdirs();
+        }
+
         File destination = new File(mDownloadRoot, mDownloadEntry.mUpdate.getName());
+        if (PartialDownload.exists(destination)) {
+            Log.i(TAG, "Found existing partial/complete package for " + destination.getName() + ", resuming");
+            mDownloadEntry.mUpdate.setFile(destination);
+            resumeDownload();
+            return;
+        }
+
+        if (!hasRoomForDownload(mDownloadEntry.mUpdate, destination)) {
+            Log.e(TAG, "Not enough free space to download " + mDownloadEntry.mUpdate.getName());
+            mDownloadEntry.mUpdate.setVerificationFailure(PackageVerifier.Failure.NO_SPACE);
+            mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
+            notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
+            return;
+        }
+
+        Log.d(TAG, "Starting download: " + mDownloadEntry.mUpdate.getDownloadUrl());
+        resetDownloadInfo();
+        Utils.cleanupDownloadsDirExcept(destination);
         mDownloadEntry.mUpdate.setFile(destination);
+        mDownloadEntry.mUpdate.setVerificationFailure(null);
+
         DownloadClient downloadClient;
         try {
             downloadClient = new DownloadClient.Builder()
@@ -336,10 +457,9 @@ public class UpdaterController {
                     .setUseDuplicateLinks(true)
                     .build();
         } catch (IOException exception) {
-            Log.e(TAG, "Could not build download client");
+            Log.e(TAG, "Could not build download client", exception);
             mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
             notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
-            removeUpdate(true);
             return;
         }
         addDownloadClient(mDownloadEntry, downloadClient);
@@ -356,50 +476,72 @@ public class UpdaterController {
         }
     }
 
+    @SuppressLint("WakelockTimeout")
     public void resumeDownload() {
-        if (isDownloading()) {
-            Log.d(TAG, "Already downloading");
+        if (isDownloading() || isVerifyingUpdate()) {
+            Log.d(TAG, "Already downloading or verifying");
             return;
         }
         if (mDownloadEntry.mUpdate == null) return;
-        Log.d(TAG, "Resuming download");
+
+        if (!mDownloadRoot.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            mDownloadRoot.mkdirs();
+        }
+
         File file = mDownloadEntry.mUpdate.getFile();
-        if (file == null || !file.exists()) {
-            Log.e(TAG, "The destination file doesn't exist, can't resume");
-            mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
-            notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
-            removeUpdate(true);
+        if (file == null) {
+            file = new File(mDownloadRoot, mDownloadEntry.mUpdate.getName());
+            mDownloadEntry.mUpdate.setFile(file);
+        }
+
+        if (!PartialDownload.exists(file)) {
+            Log.w(TAG, "No partial files exist for " + file + ", starting fresh download");
+            startDownload();
             return;
         }
-        if (file.exists() && mDownloadEntry.mUpdate.getFileSize() > 0 && file.length() >= mDownloadEntry.mUpdate.getFileSize()) {
+
+        mDownloadEntry.mUpdate.setVerificationFailure(null);
+
+        if (file.exists() && mDownloadEntry.mUpdate.getFileSize() > 0
+                && file.length() >= mDownloadEntry.mUpdate.getFileSize()) {
             Log.d(TAG, "File already downloaded, starting verification");
             mDownloadEntry.mUpdate.setStatus(UpdateStatus.VERIFYING);
             verifyUpdateAsync();
             notifyUpdateChange(UpdateStatus.VERIFYING);
-        } else {
-            DownloadClient downloadClient;
-            try {
-                downloadClient = new DownloadClient.Builder()
-                        .setUrl(mDownloadEntry.mUpdate.getDownloadUrl())
-                        .setDestination(mDownloadEntry.mUpdate.getFile())
-                        .setDownloadCallback(getDownloadCallback())
-                        .setProgressListener(getProgressListener())
-                        .setUseDuplicateLinks(true)
-                        .build();
-            } catch (IOException exception) {
-                Log.e(TAG, "Could not build download client");
-                mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
-                notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
-                removeUpdate(true);
-                return;
-            }
-            addDownloadClient(mDownloadEntry, downloadClient);
-            Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.STARTING_DOWNLOAD);
-            mDownloadEntry.mUpdate.setStatus(UpdateStatus.STARTING);
-            notifyUpdateChange(UpdateStatus.STARTING);
-            downloadClient.resume();
-            mWakeLock.acquire();
+            return;
         }
+
+        if (!hasRoomForDownload(mDownloadEntry.mUpdate, file)) {
+            Log.e(TAG, "Not enough free space to resume " + mDownloadEntry.mUpdate.getName());
+            mDownloadEntry.mUpdate.setVerificationFailure(PackageVerifier.Failure.NO_SPACE);
+            mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
+            notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
+            return;
+        }
+
+        Log.d(TAG, "Resuming download for " + file.getName());
+        DownloadClient downloadClient;
+        try {
+            downloadClient = new DownloadClient.Builder()
+                    .setUrl(mDownloadEntry.mUpdate.getDownloadUrl())
+                    .setDestination(file)
+                    .setDownloadCallback(getDownloadCallback())
+                    .setProgressListener(getProgressListener())
+                    .setUseDuplicateLinks(true)
+                    .build();
+        } catch (IOException exception) {
+            Log.e(TAG, "Could not build download client", exception);
+            mDownloadEntry.mUpdate.setStatus(UpdateStatus.DOWNLOAD_ERROR);
+            notifyUpdateChange(UpdateStatus.DOWNLOAD_ERROR);
+            return;
+        }
+        addDownloadClient(mDownloadEntry, downloadClient);
+        Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.STARTING_DOWNLOAD);
+        mDownloadEntry.mUpdate.setStatus(UpdateStatus.STARTING);
+        notifyUpdateChange(UpdateStatus.STARTING);
+        downloadClient.resume();
+        mWakeLock.acquire();
     }
 
     public boolean pauseDownload() {
@@ -411,16 +553,28 @@ public class UpdaterController {
         Log.d(TAG, "Pausing download");
         mDownloadEntry.mDownloadClient.cancel();
         removeDownloadClient(mDownloadEntry);
+        File file = mDownloadEntry.mUpdate.getFile();
+        if (file != null && PartialDownload.exists(file)) {
+            long downloaded = PartialDownload.downloadedBytes(file);
+            mDownloadInfo.setBytesDownloaded(downloaded);
+            if (mDownloadEntry.mUpdate.getFileSize() > 0) {
+                mDownloadInfo.setProgress(Math.round(downloaded * 100f / mDownloadEntry.mUpdate.getFileSize()));
+            }
+        }
+        Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.DOWNLOADING);
         mDownloadEntry.mUpdate.setStatus(UpdateStatus.PAUSED);
         mDownloadInfo.setEta(0);
+        mDownloadInfo.setSpeed(0);
         notifyUpdateChange(UpdateStatus.PAUSED);
+        tryReleaseWakelock();
         return true;
     }
 
     public void removeUpdate(boolean cleanupLocalOnly) {
         Utils.setPersistentStatus(mContext, UpdateStatus.Persistent.UNKNOWN);
+        resetDownloadInfo();
         Utils.cleanupDownloadsDir(mContext);
-        if (!cleanupLocalOnly){
+        if (!cleanupLocalOnly) {
             mDownloadEntry.mUpdate = null;
         }
     }
@@ -436,8 +590,7 @@ public class UpdaterController {
     }
 
     public boolean isDownloading() {
-        return mDownloadEntry.isValid() &&
-                hasActiveDownloads();
+        return mDownloadEntry.isValid() && hasActiveDownloads();
     }
 
     public boolean hasActiveDownloads() {
@@ -449,8 +602,7 @@ public class UpdaterController {
     }
 
     public boolean isInstallingUpdate() {
-        return UpdateInstaller.isInstalling() ||
-                ABUpdateInstaller.isInstallingUpdate(mContext);
+        return UpdateInstaller.isInstalling() || ABUpdateInstaller.isInstallingUpdate(mContext);
     }
 
     public boolean isInstallingABUpdate() {
@@ -475,6 +627,8 @@ public class UpdaterController {
 
     public class DownloadInfo {
         long eta;
+        long speed;
+        long bytesDownloaded;
         int progress;
 
         public DownloadInfo() {
@@ -486,6 +640,22 @@ public class UpdaterController {
 
         public void setEta(long eta) {
             this.eta = eta;
+        }
+
+        public long getSpeed() {
+            return speed;
+        }
+
+        public void setSpeed(long speed) {
+            this.speed = speed;
+        }
+
+        public long getBytesDownloaded() {
+            return bytesDownloaded;
+        }
+
+        public void setBytesDownloaded(long bytesDownloaded) {
+            this.bytesDownloaded = bytesDownloaded;
         }
 
         public int getProgress() {

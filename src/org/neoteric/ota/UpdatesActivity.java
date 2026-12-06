@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2017 The LineageOS Project
+ * Copyright (C) 2017-2022 The LineageOS Project
  * Copyright (C) 2019 The PixelExperience Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,6 +16,8 @@
  */
 package org.neoteric.ota;
 
+import static org.neoteric.ota.model.UpdateStatus.UNKNOWN;
+
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
@@ -28,13 +30,13 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.TextView;
 
@@ -47,7 +49,6 @@ import com.airbnb.lottie.LottieAnimationView;
 import com.airbnb.lottie.LottieProperty;
 import com.airbnb.lottie.model.KeyPath;
 import com.airbnb.lottie.value.LottieValueCallback;
-
 import com.google.android.material.snackbar.Snackbar;
 
 import org.json.JSONException;
@@ -64,9 +65,8 @@ import org.neoteric.ota.model.UpdateStatus;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 import java.util.UUID;
-
-import static org.neoteric.ota.model.UpdateStatus.UNKNOWN;
 
 public class UpdatesActivity extends UpdatesListActivity implements UpdateListener {
 
@@ -95,11 +95,10 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
 
     private LottieAnimationView noNewUpdatesAnimation;
 
-    private ServiceConnection mConnection = new ServiceConnection() {
+    private final ServiceConnection mConnection = new ServiceConnection() {
 
         @Override
-        public void onServiceConnected(ComponentName className,
-                                       IBinder service) {
+        public void onServiceConnected(ComponentName className, IBinder service) {
             UpdaterService.LocalBinder binder = (UpdaterService.LocalBinder) service;
             mUpdaterService = binder.getService();
             getUpdatesList();
@@ -122,7 +121,7 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
         }
     }
 
-    private void updateRefreshButtonState(boolean enabled){
+    private void updateRefreshButtonState(boolean enabled) {
         mRefreshButtonEnabled = enabled;
         invalidateOptionsMenu();
     }
@@ -156,7 +155,7 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
                 } else if (UpdaterController.ACTION_UPDATE_REMOVED.equals(intent.getAction())) {
                     hideUpdates();
                     downloadUpdatesList(false);
-                }else if (ExportUpdateService.ACTION_EXPORT_STATUS.equals(intent.getAction())){
+                } else if (ExportUpdateService.ACTION_EXPORT_STATUS.equals(intent.getAction())) {
                     int status = intent.getIntExtra(ExportUpdateService.EXTRA_EXPORT_STATUS, -1);
                     handleExportStatusChanged(status);
                 } else if (ABUpdateInstaller.ACTION_RESTART_PENDING.equals(intent.getAction())) {
@@ -263,11 +262,9 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            case R.id.menu_refresh: {
-                downloadUpdatesList(true);
-                return true;
-            }
+        if (item.getItemId() == R.id.menu_refresh) {
+            downloadUpdatesList(true);
+            return true;
         }
         return super.onOptionsItemSelected(item);
     }
@@ -334,6 +331,7 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
 
         findViewById(R.id.no_new_updates_view).setVisibility(View.GONE);
         mUpdatesFragment.setDownloadId(currentUpdate.getDownloadId());
+        mUpdatesFragment.updateCardPrefs();
         mUpdatesFragment.showUpdaterPref();
         mUpdatesFragment.showChangelog(showChangelog && !Update.LOCAL_ID.equals(currentUpdate.getDownloadId()));
     }
@@ -378,16 +376,15 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
     }
 
     private void getUpdatesList() {
-        Update currentUpdate = mUpdaterService != null
-                ? mUpdaterService.getUpdaterController().getCurrentUpdate()
-                : null;
+        UpdaterController controller = mUpdaterService != null ? mUpdaterService.getUpdaterController() : null;
+        Update currentUpdate = controller != null ? controller.getCurrentUpdate() : null;
         if (currentUpdate != null && Update.LOCAL_ID.equals(currentUpdate.getDownloadId())) {
             if (currentUpdate.getStatus() != UpdateStatus.INSTALLATION_FAILED) {
                 showUpdates(false);
                 refreshAnimationStop();
                 return;
-            } else if (mUpdaterService != null) {
-                mUpdaterService.getUpdaterController().removeUpdate(false);
+            } else {
+                controller.removeUpdate(false);
             }
         }
 
@@ -400,10 +397,15 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
                 Log.e(TAG, "Error while parsing json list", e);
                 hideUpdates();
             }
-            refreshAnimationStop();
-        } else {
-            downloadUpdatesList(false);
         }
+
+        if (controller != null && (controller.isDownloading()
+                || controller.isVerifyingUpdate()
+                || controller.isInstallingUpdate())) {
+            refreshAnimationStop();
+            return;
+        }
+        downloadUpdatesList(false);
     }
 
     private void processNewJson(File json, File jsonNew, boolean manualRefresh) {
@@ -412,9 +414,11 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
             if (json.exists() && Utils.checkForNewUpdates(json, jsonNew, false, this)) {
                 UpdatesCheckReceiver.updateRepeatingUpdatesCheck(this);
             }
-            // In case we set a one-shot check because of a previous failure
             UpdatesCheckReceiver.cancelUpdatesCheck(this);
-            jsonNew.renameTo(json);
+            if (!jsonNew.renameTo(json)) {
+                //noinspection ResultOfMethodCallIgnored
+                jsonNew.delete();
+            }
         } catch (IOException | JSONException e) {
             Log.e(TAG, "Could not read json", e);
             showSnackbar(R.string.snack_updates_check_failed, Snackbar.LENGTH_LONG);
@@ -423,15 +427,33 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
     }
 
     private void downloadUpdatesList(final boolean manualRefresh) {
+        List<String> urls = Utils.getJsonUrls(this);
+        if (urls.isEmpty()) {
+            refreshAnimationStop();
+            return;
+        }
+        refreshAnimationStart();
+        downloadUpdatesListAttempt(urls, 0, manualRefresh);
+    }
+
+    private void downloadUpdatesListAttempt(final List<String> urls, final int index,
+                                            final boolean manualRefresh) {
         final File jsonFile = Utils.getCachedUpdateList(this);
         final File jsonFileTmp = new File(jsonFile.getAbsolutePath() + UUID.randomUUID());
-        String url = Utils.getJsonURL();
+        final String url = urls.get(index);
         Log.d(TAG, "Checking " + url);
 
         DownloadClient.DownloadCallback callback = new DownloadClient.DownloadCallback() {
             @Override
             public void onFailure(final boolean cancelled) {
-                Log.e(TAG, "Could not download updates list");
+                //noinspection ResultOfMethodCallIgnored
+                jsonFileTmp.delete();
+                if (!cancelled && index + 1 < urls.size()) {
+                    Log.w(TAG, "Failed checking " + url + ", trying fallback");
+                    runOnUiThread(() -> downloadUpdatesListAttempt(urls, index + 1, manualRefresh));
+                    return;
+                }
+                Log.e(TAG, "Could not download updates list from " + url);
                 runOnUiThread(() -> {
                     if (!cancelled) {
                         showSnackbar(R.string.snack_updates_check_failed, Snackbar.LENGTH_LONG);
@@ -457,7 +479,7 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
             @Override
             public void onSuccess() {
                 runOnUiThread(() -> {
-                    Log.d(TAG, "List downloaded");
+                    Log.d(TAG, "List downloaded from " + url);
                     processNewJson(jsonFile, jsonFileTmp, manualRefresh);
                     refreshAnimationStop();
                 });
@@ -472,13 +494,18 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
                     .setDownloadCallback(callback)
                     .build();
         } catch (IOException exception) {
-            Log.e(TAG, "Could not build download client");
+            //noinspection ResultOfMethodCallIgnored
+            jsonFileTmp.delete();
+            if (index + 1 < urls.size()) {
+                downloadUpdatesListAttempt(urls, index + 1, manualRefresh);
+                return;
+            }
+            Log.e(TAG, "Could not build download client", exception);
             showSnackbar(R.string.snack_updates_check_failed, Snackbar.LENGTH_LONG);
             hideUpdates();
             refreshAnimationStop();
             return;
         }
-        refreshAnimationStart();
         downloadClient.start();
     }
 
@@ -494,13 +521,13 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
         if (mSwipeRefresh == null) {
             setupRefreshComponents();
         }
-        new Handler().postDelayed(() -> {
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
             if (mSwipeRefresh == null) {
                 return;
             }
             mSwipeRefresh.setRefreshing(false);
             handleRefreshButtonState();
-        }, 1000);
+        }, 500);
     }
 
     private void handleStatusChange(UpdateStatus status) {
@@ -510,43 +537,56 @@ public class UpdatesActivity extends UpdatesListActivity implements UpdateListen
         if (currentUpdate != null && Update.LOCAL_ID.equals(currentUpdate.getDownloadId())
                 && status == UpdateStatus.INSTALLATION_FAILED) {
             mUpdateStatus = status;
-            showSnackbar(R.string.installing_update_error, Snackbar.LENGTH_LONG);
+            int msg = currentUpdate.getInstallFailure() != null
+                    ? currentUpdate.getInstallFailure().getMessageRes()
+                    : R.string.installing_update_error;
+            showSnackbar(msg, Snackbar.LENGTH_LONG);
             mUpdaterService.getUpdaterController().removeUpdate(false);
             hideUpdates();
             handleRefreshButtonState();
             return;
         }
-        if (mUpdateStatus == status){
+        if (mUpdateStatus == status) {
             return;
         }
-        if (mUpdateStatus == null){
+        if (mUpdateStatus == null) {
             mUpdateStatus = UNKNOWN;
         }
         mUpdateStatus = status;
         handleRefreshButtonState();
         switch (status) {
             case DOWNLOAD_ERROR:
-                showSnackbar(R.string.snack_download_failed, Snackbar.LENGTH_LONG);
+                int dlMsg = (currentUpdate != null && currentUpdate.getVerificationFailure() != null)
+                        ? currentUpdate.getVerificationFailure().getMessageRes()
+                        : R.string.snack_download_failed;
+                showSnackbar(dlMsg, Snackbar.LENGTH_LONG);
                 break;
             case VERIFICATION_FAILED:
-                showSnackbar(R.string.snack_download_verification_failed, Snackbar.LENGTH_LONG);
+                int verMsg = (currentUpdate != null && currentUpdate.getVerificationFailure() != null)
+                        ? currentUpdate.getVerificationFailure().getMessageRes()
+                        : R.string.snack_download_verification_failed;
+                showSnackbar(verMsg, Snackbar.LENGTH_LONG);
                 break;
             case VERIFIED:
                 showSnackbar(R.string.snack_download_verified, Snackbar.LENGTH_LONG);
                 break;
             case INSTALLATION_FAILED:
-                showSnackbar(R.string.installing_update_error, Snackbar.LENGTH_LONG);
+                int instMsg = (currentUpdate != null && currentUpdate.getInstallFailure() != null)
+                        ? currentUpdate.getInstallFailure().getMessageRes()
+                        : R.string.installing_update_error;
+                showSnackbar(instMsg, Snackbar.LENGTH_LONG);
                 break;
         }
     }
 
     private void handleRefreshButtonState() {
-        if (mUpdateStatus == null){
+        if (mUpdateStatus == null) {
             mUpdateStatus = UNKNOWN;
         }
         switch (mUpdateStatus) {
             case UNKNOWN:
             case DOWNLOAD_ERROR:
+            case PAUSED:
             case DELETED:
             case VERIFICATION_FAILED:
             case INSTALLATION_FAILED:

@@ -70,8 +70,12 @@ public interface DownloadClient {
             } else if (mCallback == null) {
                 throw new IllegalStateException("No download callback defined");
             }
+            if (mUseDuplicateLinks) {
+                return new ParallelDownloadClient(
+                        mUrl, mDestination, mProgressListener, mCallback, true);
+            }
             return new HttpURLConnectionClient(mUrl, mDestination, mProgressListener, mCallback,
-                    mUseDuplicateLinks);
+                    false);
         }
 
         public Builder setUrl(String url) {

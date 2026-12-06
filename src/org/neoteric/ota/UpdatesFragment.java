@@ -5,7 +5,6 @@ import static android.provider.OpenableColumns.DISPLAY_NAME;
 import android.app.Activity;
 import android.app.ProgressDialog;
 import android.annotation.SuppressLint;
-import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
@@ -15,53 +14,39 @@ import android.util.Log;
 import android.view.View;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.localbroadcastmanager.content.LocalBroadcastManager;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
-import androidx.preference.PreferenceScreen;
-import androidx.recyclerview.widget.RecyclerView;
-
-import com.google.android.material.snackbar.Snackbar;
 
 import com.android.settingslib.widget.SettingsBasePreferenceFragment;
+import com.google.android.material.snackbar.Snackbar;
 
 import org.neoteric.ota.controller.UpdaterController;
 import org.neoteric.ota.misc.Utils;
 import org.neoteric.ota.model.Update;
 import org.neoteric.ota.model.UpdateInfo;
 import org.neoteric.ota.model.UpdateStatus;
-
 import org.neoteric.ota.prefs.ChangelogPreference;
 import org.neoteric.ota.prefs.UpdaterCardPreference;
-
-import org.neoteric.ota.R;
+import org.neoteric.ota.util.OtaMetadataParser;
+import org.neoteric.ota.util.PackageVerifier;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.time.format.DateTimeFormatter;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Enumeration;
-import java.util.List;
+import java.time.format.DateTimeFormatter;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 public class UpdatesFragment extends SettingsBasePreferenceFragment {
 
     private static final int SELECT_FILE = 1001;
     private static final String TAG = "UpdatesFragment";
     private static final String MIME_ZIP = "application/zip";
-    private static final String METADATA_PATH = "META-INF/com/android/metadata";
 
     private static final String KEY_UPDATER_PREF = "updater_card";
     private static final String KEY_CHANGELOG = "changelog";
@@ -80,8 +65,6 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
     private Preference donateCard;
     private Preference groupCard;
 
-    private LocalBroadcastManager mBroadcastManager;
-
     private UpdaterController mUpdaterController;
     private UpdateInfo mUpdate;
 
@@ -97,10 +80,11 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
     private ProgressDialog importDialog;
 
     private UpdateListener mListener;
+
     public interface UpdateListener {
-        public void addedUpdate();
-        public void importDisabled();
-        public void importFailed();
+        void addedUpdate();
+        void importDisabled();
+        void importFailed();
     }
 
     @Override
@@ -112,7 +96,6 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         mUpdaterController = UpdaterController.getInstance(getContext());
-        mBroadcastManager = LocalBroadcastManager.getInstance(getContext());
         initDeviceConfig();
         super.onCreate(savedInstanceState);
     }
@@ -136,71 +119,88 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
     public void onActivityResult(int requestCode, int resultCode, Intent resultData) {
         if (requestCode == SELECT_FILE && resultCode == Activity.RESULT_OK && resultData != null) {
             Uri uri = resultData.getData();
-            Cursor cursor = getActivity().getContentResolver().query(uri,
-                    null, null, null, null, null);
-            if (cursor != null && cursor.moveToFirst()) {
-                String fileName = cursor.getString(cursor.getColumnIndex(DISPLAY_NAME));
-                if (importDialog != null && importDialog.isShowing()) {
-                    importDialog.dismiss();
+            String fileName = null;
+            try (Cursor cursor = getActivity().getContentResolver().query(uri,
+                    null, null, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int nameIdx = cursor.getColumnIndex(DISPLAY_NAME);
+                    if (nameIdx >= 0) {
+                        fileName = cursor.getString(nameIdx);
+                    }
                 }
-                importDialog = new ProgressDialog(
-                        new ContextThemeWrapper(getContext(),
-                                R.style.AppTheme_AlertDialogStyle));
-                importDialog.setTitle(getString(R.string.local_update_title));
-                importDialog.setMessage(getString(R.string.local_update_import_progress));
-                importDialog.setIndeterminate(true);
-                importDialog.setCancelable(false);
-                importDialog.show();
-                workingThread = new Thread(() -> {
-                    File importedFile = null;
-                    try {
-                        importedFile = importFile(uri, fileName);
-                        verifyPackage(importedFile);
+            }
+            if (fileName == null || fileName.isEmpty()) {
+                fileName = "local_update.zip";
+            }
+            final String resolvedFileName = fileName;
+            if (importDialog != null && importDialog.isShowing()) {
+                importDialog.dismiss();
+            }
+            importDialog = new ProgressDialog(
+                    new ContextThemeWrapper(getContext(),
+                            R.style.AppTheme_AlertDialogStyle));
+            importDialog.setTitle(getString(R.string.local_update_title));
+            importDialog.setMessage(getString(R.string.local_update_import_progress));
+            importDialog.setIndeterminate(true);
+            importDialog.setCancelable(false);
+            importDialog.show();
+            workingThread = new Thread(() -> {
+                File importedFile = null;
+                try {
+                    importedFile = importFile(uri, resolvedFileName);
+                    verifyPackage(importedFile);
 
-                        final Runnable deleteUpdate = () -> {
-                            if (mUpdaterController != null) {
-                                mUpdaterController.removeUpdate(false);
-                            } else {
-                                Utils.cleanupDownloadsDir(getContext());
-                            }
-                            hideUpdaterPref();
-                        };
+                    final Runnable deleteUpdate = () -> {
+                        if (mUpdaterController != null) {
+                            mUpdaterController.removeUpdate(false);
+                        } else {
+                            Utils.cleanupDownloadsDir(getContext());
+                        }
+                        hideUpdaterPref();
+                    };
 
-                        final Update update = buildLocalUpdate(importedFile, fileName);
-                        addUpdate(update);
-                        getActivity().runOnUiThread(() -> {
-                            if (importDialog != null) {
-                                importDialog.dismiss();
-                                importDialog = null;
-                            }
-                            new AlertDialog.Builder(getContext(), R.style.AppTheme_AlertDialogStyle)
+                    final Update update = buildLocalUpdate(importedFile, resolvedFileName);
+                    addUpdate(update);
+                    Activity activity = getActivity();
+                    if (activity == null) return;
+                    activity.runOnUiThread(() -> {
+                        if (importDialog != null) {
+                            importDialog.dismiss();
+                            importDialog = null;
+                        }
+                        new AlertDialog.Builder(getContext(), R.style.AppTheme_AlertDialogStyle)
                                 .setTitle(R.string.local_update_title)
                                 .setMessage(getString(R.string.local_update_import_success, update.getName()))
-                                .setPositiveButton(R.string.local_update_import_install, (dialog, which) -> {
-                                    mListener.addedUpdate();
-                                })
+                                .setPositiveButton(R.string.local_update_import_install, (dialog, which) -> mListener.addedUpdate())
                                 .setNegativeButton(android.R.string.cancel, (dialog, which) -> deleteUpdate.run())
                                 .setOnCancelListener((dialog) -> deleteUpdate.run())
                                 .show();
-                        });
-                    } catch (Exception e) {
-                        Log.e(TAG, "Failed to import update package", e);
-                        // Do not store invalid update
-                        if (importedFile != null) {
-                            importedFile.delete();
-                        }
-        
-                        getActivity().runOnUiThread(() -> {
-                            if (importDialog != null) {
-                                importDialog.dismiss();
-                                importDialog = null;
-                            }
-                            mListener.importFailed();
-                        });
+                    });
+                } catch (Exception e) {
+                    Log.e(TAG, "Failed to import update package", e);
+                    if (importedFile != null && importedFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        importedFile.delete();
                     }
-                });
-                workingThread.start();
-            }
+
+                    Activity activity = getActivity();
+                    if (activity == null) return;
+                    final String detail = e.getMessage();
+                    activity.runOnUiThread(() -> {
+                        if (importDialog != null) {
+                            importDialog.dismiss();
+                            importDialog = null;
+                        }
+                        if (detail != null && !detail.isEmpty()) {
+                            Snackbar.make(activity.findViewById(R.id.main_container),
+                                    detail, Snackbar.LENGTH_LONG).show();
+                        } else {
+                            mListener.importFailed();
+                        }
+                    });
+                }
+            }, "UpdaterLocalImport");
+            workingThread.start();
         }
     }
 
@@ -214,7 +214,6 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
                 workingThread = null;
             }
         }
-
         super.onPause();
     }
 
@@ -224,14 +223,14 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
         }
     }
 
-    private void fetchChangelog(long timestamp) {
+    private void fetchChangelog(final UpdateInfo update) {
         if (!Utils.isNetworkAvailable(getContext())) {
             showSnackbar(R.string.fetch_changelog_failed, Snackbar.LENGTH_LONG);
             return;
         }
 
         new Thread(() -> {
-            String changelog = Utils.getChangelog(getContext(), timestamp);
+            String changelog = Utils.getChangelog(getContext(), update);
 
             Activity activity = getActivity();
             if (activity == null) return;
@@ -251,7 +250,7 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
                     showSnackbar(R.string.fetch_changelog_failed, Snackbar.LENGTH_LONG);
                 }
             });
-        }).start();
+        }, "UpdaterChangelog").start();
     }
 
     public void showChangelog(boolean value) {
@@ -259,7 +258,7 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
             if (mUpdaterController != null) {
                 mUpdate = mUpdaterController.getCurrentUpdate();
                 if (mUpdate != null) {
-                    fetchChangelog(mUpdate.getTimestamp());
+                    fetchChangelog(mUpdate);
                 } else {
                     showSnackbar(R.string.snack_no_updates_found, Snackbar.LENGTH_SHORT);
                 }
@@ -318,11 +317,24 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
             Instant instant = Instant.from(dtf.parse(timeStr));
             timeStamp = instant.getEpochSecond();
         }
+        int sdkLevel = 0;
+        String spl = null;
+        try {
+            OtaMetadataParser metadata = new OtaMetadataParser(file);
+            if (metadata.getTimestamp() > 0) {
+                timeStamp = metadata.getTimestamp();
+            }
+            sdkLevel = metadata.getSdkLevel();
+            spl = metadata.getSecurityPatchLevel();
+        } catch (IOException ignored) {
+        }
         update.setName(fileName);
         update.setFile(file);
         update.setFileSize(file.length());
         update.setDownloadId(Update.LOCAL_ID);
         update.setTimestamp(timeStamp);
+        update.setOsSdkLevel(sdkLevel);
+        update.setOsPatchLevel(spl);
         update.setStatus(UpdateStatus.VERIFIED);
         update.setVersion(Utils.getVersion());
         return update;
@@ -333,101 +345,58 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
         mUpdaterController.addUpdate(update);
     }
 
-    private String readZippedFile(File file, String path) throws IOException {
-        final StringBuilder sb = new StringBuilder();
-        InputStream iStream = null;
-
-        try {
-            final ZipFile zip = new ZipFile(file);
-            final Enumeration<? extends ZipEntry> iterator = zip.entries();
-            while (iterator.hasMoreElements()) {
-                final ZipEntry entry = iterator.nextElement();
-                if (!METADATA_PATH.equals(entry.getName())) {
-                    continue;
-                }
-
-                iStream = zip.getInputStream(entry);
-                break;
-            }
-
-            if (iStream == null) {
-                throw new FileNotFoundException("Couldn't find " + path + " in " + file.getName());
-            }
-
-            final byte[] buffer = new byte[1024];
-            int read;
-            while ((read = iStream.read(buffer)) > 0) {
-                sb.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
-            }
-        } catch (IOException e) {
-            Log.e(TAG, "Failed to read file from zip package", e);
-            throw e;
-        } finally {
-            if (iStream != null) {
-                iStream.close();
-            }
-        }
-
-        return sb.toString();
-    }
-
     @SuppressLint("SetWorldReadable")
     @SuppressWarnings("ResultOfMethodCallIgnored")
     private File importFile(Uri uri, String fileName) throws IOException {
-        final ParcelFileDescriptor parcelDescriptor = getActivity().getContentResolver()
-                .openFileDescriptor(uri, "r");
-        if (parcelDescriptor == null) {
-            throw new IOException("Failed to obtain fileDescriptor");
+        File downloadDir = Utils.getDownloadPath();
+        if (!downloadDir.exists()) {
+            downloadDir.mkdirs();
         }
-
-        final FileInputStream iStream = new FileInputStream(parcelDescriptor
-                .getFileDescriptor());
-        final File outFile = new File(Utils.getDownloadPath(), fileName);
+        final File outFile = new File(downloadDir, fileName);
         if (outFile.exists()) {
             outFile.delete();
         }
-        final FileOutputStream oStream = new FileOutputStream(outFile);
-
-        int read;
-        final byte[] buffer = new byte[4096];
-        while ((read = iStream.read(buffer)) > 0) {
-            oStream.write(buffer, 0, read);
+        try (ParcelFileDescriptor parcelDescriptor = getActivity().getContentResolver()
+                .openFileDescriptor(uri, "r")) {
+            if (parcelDescriptor == null) {
+                throw new IOException("Failed to obtain fileDescriptor");
+            }
+            try (FileInputStream iStream = new FileInputStream(parcelDescriptor.getFileDescriptor());
+                 FileOutputStream oStream = new FileOutputStream(outFile)) {
+                int read;
+                final byte[] buffer = new byte[65536];
+                while ((read = iStream.read(buffer)) > 0) {
+                    oStream.write(buffer, 0, read);
+                }
+                oStream.flush();
+            }
         }
-        oStream.flush();
-        oStream.close();
-        iStream.close();
-
         outFile.setReadable(true, false);
-
         return outFile;
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
     private void verifyPackage(File file) throws Exception {
-        try {
-            android.os.RecoverySystem.verifyPackage(file, null, null);
-        } catch (Exception e) {
+        PackageVerifier.Result result = PackageVerifier.verify(
+                file, 0, null, null, true, Utils.getDeviceNames());
+        if (!result.isVerified()) {
             if (file.exists()) {
                 file.delete();
-                throw new Exception("Verification failed, file has been deleted");
-            } else {
-                throw e;
             }
+            String message = result.getFailure() != null
+                    ? getString(result.getFailure().getMessageRes())
+                    : getString(R.string.local_update_import_failure);
+            throw new Exception(message);
         }
     }
 
     private void initDeviceConfig() {
         if (getContext() == null) return;
-        deviceList = getContext().getResources().getStringArray(
-                R.array.config_device_list);
-        maintainerNameList = getContext().getResources().getStringArray(
-                R.array.config_maintainer_name_list);
-        maintainerLinkList = getContext().getResources().getStringArray(
-                R.array.config_maintainer_link_list);
-        donateList = getContext().getResources().getStringArray(
-                R.array.config_donate_list);
-        groupList = getContext().getResources().getStringArray(
-                R.array.config_group_list);
+        deviceList = getContext().getResources().getStringArray(R.array.config_device_list);
+        maintainerNameList = getContext().getResources().getStringArray(R.array.config_maintainer_name_list);
+        maintainerLinkList = getContext().getResources().getStringArray(R.array.config_maintainer_link_list);
+        donateList = getContext().getResources().getStringArray(R.array.config_donate_list);
+        groupList = getContext().getResources().getStringArray(R.array.config_group_list);
         device_index = getDeviceIndex();
     }
 
@@ -441,52 +410,92 @@ public class UpdatesFragment extends SettingsBasePreferenceFragment {
     }
 
     void updateCardPrefs() {
-        localUpdateCard.setOnPreferenceClickListener(pref -> {
-            if (mUpdaterController.isInstallingUpdate() ||
-                    mUpdaterController.isDownloading()) {
-                mListener.importDisabled();
+        if (localUpdateCard != null) {
+            localUpdateCard.setOnPreferenceClickListener(pref -> {
+                if (mUpdaterController.isInstallingUpdate() ||
+                        mUpdaterController.isDownloading()) {
+                    mListener.importDisabled();
+                } else {
+                    final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(MIME_ZIP);
+                    startActivityForResult(intent, SELECT_FILE);
+                }
+                return true;
+            });
+        }
+
+        Update current = mUpdaterController != null ? mUpdaterController.getCurrentUpdate() : null;
+
+        String maintainerName = current != null ? current.getMaintainer() : null;
+        if ((maintainerName == null || maintainerName.isEmpty())
+                && device_index != -1 && maintainerNameList != null
+                && device_index < maintainerNameList.length) {
+            maintainerName = maintainerNameList[device_index];
+        }
+        String maintainerLink = (device_index != -1 && maintainerLinkList != null
+                && device_index < maintainerLinkList.length)
+                ? maintainerLinkList[device_index] : null;
+        if ((maintainerLink == null || maintainerLink.isEmpty()) && current != null) {
+            maintainerLink = current.getForum();
+        }
+
+        if (maintainerCard != null) {
+            if (maintainerName != null && !maintainerName.isEmpty()) {
+                maintainerCard.setEnabled(true);
+                maintainerCard.setSummary(maintainerName);
+                final String targetMaintainerLink = maintainerLink;
+                if (targetMaintainerLink != null && !targetMaintainerLink.isEmpty()) {
+                    maintainerCard.setOnPreferenceClickListener(pref -> {
+                        openUrl(targetMaintainerLink);
+                        return true;
+                    });
+                } else {
+                    maintainerCard.setOnPreferenceClickListener(null);
+                }
             } else {
-                final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType(MIME_ZIP);
-                startActivityForResult(intent, SELECT_FILE);
+                maintainerCard.setSummary(getContext().getResources().getString(
+                        R.string.maintainer_info_unknown));
+                maintainerCard.setEnabled(false);
             }
-            return true;
-        });
+        }
 
-        if (device_index != -1) {
-            maintainerCard.setEnabled(true);
-            if (maintainerLinkList != null && device_index < maintainerLinkList.length) {
-                maintainerCard.setOnPreferenceClickListener(pref -> {
-                    openUrl(maintainerLinkList[device_index]);
-                    return true;
-                });
-            }
-            if (maintainerNameList != null && device_index < maintainerNameList.length) {
-                maintainerCard.setSummary(maintainerNameList[device_index]);
-            }
-
-            donateCard.setEnabled(true);
-            if (donateList != null && device_index < donateList.length) {
+        String donateUrl = current != null ? current.getDonate() : null;
+        if ((donateUrl == null || donateUrl.isEmpty())
+                && device_index != -1 && donateList != null
+                && device_index < donateList.length) {
+            donateUrl = donateList[device_index];
+        }
+        if (donateCard != null) {
+            if (donateUrl != null && !donateUrl.isEmpty()) {
+                donateCard.setEnabled(true);
+                final String targetDonateUrl = donateUrl;
                 donateCard.setOnPreferenceClickListener(pref -> {
-                    openUrl(donateList[device_index]);
+                    openUrl(targetDonateUrl);
                     return true;
                 });
+            } else {
+                donateCard.setEnabled(false);
             }
+        }
 
-            groupCard.setEnabled(true);
-            if (groupList != null && device_index < groupList.length) {
+        String groupUrl = current != null ? current.getTelegram() : null;
+        if ((groupUrl == null || groupUrl.isEmpty())
+                && device_index != -1 && groupList != null
+                && device_index < groupList.length) {
+            groupUrl = groupList[device_index];
+        }
+        if (groupCard != null) {
+            if (groupUrl != null && !groupUrl.isEmpty()) {
+                groupCard.setEnabled(true);
+                final String targetGroupUrl = groupUrl;
                 groupCard.setOnPreferenceClickListener(pref -> {
-                    openUrl(groupList[device_index]);
+                    openUrl(targetGroupUrl);
                     return true;
                 });
+            } else {
+                groupCard.setEnabled(false);
             }
-        } else {
-            maintainerCard.setSummary(getContext().getResources().getString(
-                    R.string.maintainer_info_unknown));
-            maintainerCard.setEnabled(false);
-            donateCard.setEnabled(false);
-            groupCard.setEnabled(false);
         }
     }
 

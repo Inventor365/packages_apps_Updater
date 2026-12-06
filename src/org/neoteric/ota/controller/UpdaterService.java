@@ -264,13 +264,22 @@ public class UpdaterService extends Service {
             }
             case DOWNLOAD_ERROR: {
                 stopForeground(STOP_FOREGROUND_DETACH);
-                // In case we pause before the first progress update
-                mNotificationBuilder.setProgress(0, 0, false);
+                int progress = update != null ? downloadInfo.getProgress() : 0;
+                mNotificationBuilder.setProgress(100, progress, false);
                 mNotificationBuilder.mActions.clear();
                 String text = getString(R.string.download_paused_error_notification);
                 setNotificationTitle(text);
+                if (update != null && update.getVerificationFailure() != null) {
+                    mNotificationStyle.setSummaryText(
+                            getString(update.getVerificationFailure().getMessageRes()));
+                }
                 mNotificationBuilder.setStyle(mNotificationStyle);
                 mNotificationBuilder.setSmallIcon(R.drawable.ic_warning);
+                if (update != null && update.getFile() != null) {
+                    mNotificationBuilder.addAction(R.drawable.ic_updateui_resume,
+                            getString(R.string.resume_button),
+                            getResumePendingIntent());
+                }
                 mNotificationBuilder.setOngoing(false);
                 mNotificationBuilder.setAutoCancel(false);
                 mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
@@ -278,14 +287,16 @@ public class UpdaterService extends Service {
                 break;
             }
             case VERIFYING: {
-                mNotificationBuilder.setOngoing(false);
-                mNotificationManager.cancel(NOTIFICATION_ID);
                 mNotificationBuilder.mActions.clear();
                 mNotificationBuilder.setProgress(0, 0, true);
                 mNotificationBuilder.setStyle(mNotificationStyle);
                 mNotificationBuilder.setSmallIcon(R.drawable.ic_system_update);
                 String text = getString(R.string.verifying_download_notification);
                 setNotificationTitle(text);
+                mNotificationBuilder.setOngoing(true);
+                mNotificationBuilder.setAutoCancel(false);
+                startForeground(NOTIFICATION_ID, mNotificationBuilder.build(),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
                 mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
                 break;
             }
@@ -310,11 +321,17 @@ public class UpdaterService extends Service {
                 mNotificationBuilder.setOngoing(false);
                 mNotificationManager.cancel(NOTIFICATION_ID);
                 mNotificationBuilder.mActions.clear();
-                mNotificationBuilder.setStyle(null);
+                mNotificationBuilder.setStyle(mNotificationStyle);
                 mNotificationBuilder.setSmallIcon(R.drawable.ic_warning);
                 mNotificationBuilder.setProgress(0, 0, false);
                 String text = getString(R.string.verification_failed_notification);
                 setNotificationTitle(text);
+                if (update != null && update.getVerificationFailure() != null) {
+                    mNotificationStyle.setSummaryText(
+                            getString(update.getVerificationFailure().getMessageRes()));
+                } else {
+                    mNotificationBuilder.setStyle(null);
+                }
                 mNotificationBuilder.setOngoing(false);
                 mNotificationBuilder.setAutoCancel(true);
                 mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
@@ -338,15 +355,23 @@ public class UpdaterService extends Service {
                 break;
             }
             case INSTALLATION_FAILED: {
-                mNotificationBuilder.setStyle(null);
+                stopForeground(STOP_FOREGROUND_DETACH);
+                mNotificationBuilder.setStyle(mNotificationStyle);
                 mNotificationBuilder.setSmallIcon(R.drawable.ic_warning);
                 mNotificationBuilder.setProgress(0, 0, false);
                 String text = getString(R.string.installing_update_error);
                 setNotificationTitle(text);
+                if (update != null && update.getInstallFailure() != null) {
+                    mNotificationStyle.setSummaryText(
+                            getString(update.getInstallFailure().getMessageRes()));
+                } else {
+                    mNotificationBuilder.setStyle(null);
+                }
                 mNotificationBuilder.setOngoing(false);
                 mNotificationBuilder.setAutoCancel(true);
                 mNotificationBuilder.mActions.clear();
                 mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
+                tryStopSelf();
                 break;
             }
             case UNKNOWN:

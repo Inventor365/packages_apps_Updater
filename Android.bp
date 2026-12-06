@@ -17,6 +17,7 @@ android_app {
     ],
     srcs: [
         "src/**/*.java",
+        "src/**/*.kt",
     ],
     system_ext_specific: true,
     static_libs: [
@@ -27,6 +28,7 @@ android_app {
         "androidx.recyclerview_recyclerview",
         "com.google.android.material_material",
         "gson",
+        "kotlin-stdlib",
     ],
 }
 
