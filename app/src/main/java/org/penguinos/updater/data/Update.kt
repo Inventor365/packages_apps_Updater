@@ -5,6 +5,8 @@
 
 package org.penguinos.updater.data
 
+import org.penguinos.updater.util.InstallFailure
+import org.penguinos.updater.util.PackageVerifier
 import java.io.File
 
 data class Update(
@@ -32,6 +34,10 @@ data class Update(
     val timestamp: Long = 0,
     val type: String? = null,
     val version: String = "",
+    /** Why the last verification of this package failed. Not persisted. */
+    val verificationFailure: PackageVerifier.Failure? = null,
+    /** Why the last install of this package failed. Not persisted. */
+    val installFailure: InstallFailure? = null,
 ) {
     fun withAvailableOnline(v: Boolean) = copy(isAvailableOnline = v)
     fun withDownloadId(v: String) = copy(downloadId = v)
@@ -51,7 +57,8 @@ data class Update(
     fun withTimestamp(v: Long) = copy(timestamp = v)
     fun withType(v: String?) = copy(type = v)
     fun withVersion(v: String) = copy(version = v)
-
+    fun withVerificationFailure(v: PackageVerifier.Failure?) = copy(verificationFailure = v)
+    fun withInstallFailure(v: InstallFailure?) = copy(installFailure = v)
     fun toBuilder() = Builder(this)
 
     class Builder(
@@ -79,6 +86,8 @@ data class Update(
         private var timestamp: Long = 0,
         private var type: String? = null,
         private var version: String = "",
+        private var verificationFailure: PackageVerifier.Failure? = null,
+        private var installFailure: InstallFailure? = null,
     ) {
         constructor(update: Update) : this(
             update.isAvailableOnline, update.downloadId, update.downloadUrl,
@@ -87,7 +96,7 @@ data class Update(
             update.payloadMetadataOffset, update.payloadMetadataSize, update.payloadOffset,
             update.payloadSize, update.payloadPropertiesOffset, update.payloadPropertiesSize,
             update.progress, update.speed, update.status, update.timestamp, update.type,
-            update.version,
+            update.version, update.verificationFailure, update.installFailure,
         )
 
         fun setAvailableOnline(v: Boolean) = apply { isAvailableOnline = v }
@@ -114,12 +123,14 @@ data class Update(
         fun setTimestamp(v: Long) = apply { timestamp = v }
         fun setType(v: String?) = apply { type = v }
         fun setVersion(v: String) = apply { version = v }
+        fun setVerificationFailure(v: PackageVerifier.Failure?) = apply { verificationFailure = v }
+        fun setInstallFailure(v: InstallFailure?) = apply { installFailure = v }
         fun build() = Update(
             isAvailableOnline, downloadId, downloadUrl, eta, file, fileSize,
             isFinalizing, isIncremental, installProgress, name, osPatchLevel, osSdkLevel,
             payloadMetadataOffset, payloadMetadataSize, payloadOffset, payloadSize,
             payloadPropertiesOffset, payloadPropertiesSize, progress, speed, status, timestamp,
-            type, version,
+            type, version, verificationFailure, installFailure,
         )
     }
 
@@ -133,7 +144,12 @@ data class Update(
     fun hasVerifiedPackage(): Boolean =
         status.hasVerifiedPackage() && file?.exists() == true
 
+    /** Expected SHA-256 hex digest when [downloadId] carries one (64 hex chars). */
+    val expectedSha256: String?
+        get() = downloadId.takeIf { SHA256_REGEX.matches(it) }?.lowercase()
+
     companion object {
         const val LOCAL_ID = "local"
+        private val SHA256_REGEX = Regex("[0-9a-fA-F]{64}")
     }
 }

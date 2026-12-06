@@ -43,7 +43,7 @@ fun UpdateList(
 
     var expanded by rememberSaveable { mutableStateOf(false) }
     var expandedItemIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    val activeItems = items.filter { it.progress != null }
+    val activeItems = items.filter { it.progress != null || it.isLocal }
     val collapsedVisibleItems =
         (listOf(items.first()) + activeItems).distinctBy { it.downloadId }
     val hiddenItemCount = items.size - collapsedVisibleItems.size

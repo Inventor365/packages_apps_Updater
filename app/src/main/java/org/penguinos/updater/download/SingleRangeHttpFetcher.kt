@@ -15,7 +15,12 @@ import java.util.concurrent.TimeUnit
 class SingleRangeHttpFetcher(private val url: String) {
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
         .build()
 
     @Throws(IOException::class)
@@ -24,6 +29,8 @@ class SingleRangeHttpFetcher(private val url: String) {
         val request = Request.Builder()
             .url(url)
             .header("Range", "bytes=$offset-$endOffset")
+            .header("Accept-Encoding", "identity")
+            .header("User-Agent", "PenguinOSUpdater/1.0")
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -32,6 +39,10 @@ class SingleRangeHttpFetcher(private val url: String) {
                     "Server does not support range requests: expected HTTP 206, " +
                             "got ${response.code} for $url",
                 )
+            }
+            val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+            if (contentType.startsWith("text/html")) {
+                throw IOException("Server returned HTML instead of binary data for $url")
             }
 
             val contentRange = response.header("Content-Range")
