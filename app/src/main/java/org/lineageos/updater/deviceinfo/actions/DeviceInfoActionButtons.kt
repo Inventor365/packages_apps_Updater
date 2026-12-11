@@ -6,6 +6,7 @@
 
 package org.lineageos.updater.deviceinfo.actions
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,16 +49,22 @@ fun DeviceInfoActionButtons(modifier: Modifier = Modifier) {
             val url = rawUrl
                 .replace("{device}", DeviceInfoUtils.device)
                 .replace("%1\$s", DeviceInfoUtils.device)
-            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            } catch (_: ActivityNotFoundException) {
+            }
         }
         InfoAction(
             stringResource(R.string.report_issues),
             Icons.Rounded.BugReport,
             Modifier.weight(1f),
         ) {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, context.getString(R.string.report_issue_url).toUri())
-            )
+            try {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, context.getString(R.string.report_issue_url).toUri())
+                )
+            } catch (_: ActivityNotFoundException) {
+            }
         }
     }
 }

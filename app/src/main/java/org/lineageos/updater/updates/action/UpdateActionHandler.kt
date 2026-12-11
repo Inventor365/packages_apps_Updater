@@ -191,20 +191,24 @@ class UpdateActionHandler(
 
             UpdateActionType.EXPORT -> exportUpdate(update)
 
-            UpdateActionType.OPEN_GUIDE -> activity.startActivity(
-                Intent(
-                    Intent.ACTION_VIEW,
-                    activity.getString(
-                        R.string.blocked_update_info_url,
-                        DeviceInfoUtils.device,
-                    ).toUri(),
+            UpdateActionType.OPEN_GUIDE -> try {
+                activity.startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        activity.getString(
+                            R.string.blocked_update_info_url,
+                            DeviceInfoUtils.device,
+                        ).toUri(),
+                    )
                 )
-            )
+            } catch (e: ActivityNotFoundException) {
+                Log.w(TAG, "No app can open the upgrade guide", e)
+            }
 
             UpdateActionType.VIEW_DOWNLOADS -> try {
-                activity.startActivity(
-                    Intent(Intent.ACTION_VIEW, activity.getString(R.string.menu_downloads_url).toUri())
-                )
+                val rawUrl = activity.getString(R.string.menu_downloads_url, DeviceInfoUtils.device)
+                val url = rawUrl.replace("{device}", DeviceInfoUtils.device)
+                activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
             } catch (e: ActivityNotFoundException) {
                 Log.w(TAG, "No app can open the downloads page", e)
             }

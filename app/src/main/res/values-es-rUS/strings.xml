@@ -4,7 +4,7 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="app_name">Yuki\'s Lunaris Updater</string>
+    <string name="app_name">Resurrected Remix Updater</string>
     <string name="verification_failed_notification">Verificación fallida</string>
     <string name="verifying_download_notification">Verificando actualización</string>
     <string name="downloading_notification">Descargando</string>
@@ -31,8 +31,8 @@
     <string name="snack_download_verification_failed">La verificación de la actualización falló.</string>
     <string name="snack_download_verified">Descarga completada.</string>
     <string name="snack_update_not_installable">Esta actualización no puede instalarse encima de la versión actual.</string>
-    <string name="list_build_version">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
-    <string name="list_build_version_date">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
+    <string name="list_build_version">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
+    <string name="list_build_version_date">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
     <string name="list_verifying_update">Verificando actualización</string>
     <string name="action_download">Descargar</string>
     <string name="action_pause">Pausar</string>

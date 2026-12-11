@@ -22,17 +22,16 @@ import java.util.concurrent.TimeUnit
 class UpdatesNetworkDataSource(private val context: Context) {
     private val serverUrl: String
         get() {
-            var base = SystemProperties.get("lunaris.updater.uri")
+            var base = SystemProperties.get("rr.updater.uri")
             if (base.isEmpty()) {
                 base = SystemProperties.get("lineage.updater.uri")
             }
             if (base.isEmpty()) {
-                val hasGMS = SystemProperties.getBoolean("with_google_apps", false) ||
-                        SystemProperties.getBoolean("persist.sys.with_google_apps", false)
-                val urlResId = if (hasGMS) {
-                    R.string.updater_server_url
-                } else {
+                val isVanilla = DeviceInfoUtils.buildVariant.equals("vanilla", ignoreCase = true)
+                val urlResId = if (isVanilla) {
                     R.string.updater_server_url_vanilla
+                } else {
+                    R.string.updater_server_url
                 }
                 base = context.getString(urlResId)
             }
@@ -40,7 +39,10 @@ class UpdatesNetworkDataSource(private val context: Context) {
             require(base.startsWith("https://") || base.startsWith("http://")) {
                 "Update server URL must use HTTP/HTTPS: $base"
             }
-            return base.replace("{device}", DeviceInfoUtils.device)
+            return base
+                .replace("{device}", DeviceInfoUtils.device)
+                .replace("{type}", DeviceInfoUtils.releaseType.lowercase())
+                .replace("{incr}", DeviceInfoUtils.buildVersionIncremental)
         }
 
     private val client = OkHttpClient.Builder()
@@ -61,7 +63,7 @@ class UpdatesNetworkDataSource(private val context: Context) {
             .cacheControl(CacheControl.Builder().noCache().noStore().build())
             .header("Cache-Control", "no-cache, no-store, max-age=0")
             .header("Pragma", "no-cache")
-            .header("User-Agent", "LunarisUpdater/1.0 (Android ${DeviceInfoUtils.androidVersion}; ${DeviceInfoUtils.device})")
+            .header("User-Agent", "RRUpdater/1.0 (Android ${DeviceInfoUtils.androidVersion}; ${DeviceInfoUtils.device})")
             .build()
 
         val responseBody = client.newCall(request).execute().use { response ->
@@ -72,7 +74,12 @@ class UpdatesNetworkDataSource(private val context: Context) {
             response.body?.string() ?: throw IOException("Empty response body from $targetUrl")
         }
 
-        val updates = UpdateParser.parseUpdates(responseBody)
+        val trimmed = responseBody.trim()
+        if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) {
+            throw IOException("Unexpected non-JSON update feed from $targetUrl")
+        }
+
+        val updates = UpdateParser.parseUpdates(trimmed)
         Log.d(TAG, "Parsed ${updates.size} updates from response")
         return updates
     }

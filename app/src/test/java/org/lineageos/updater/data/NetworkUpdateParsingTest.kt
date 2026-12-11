@@ -24,21 +24,24 @@ class NetworkUpdateParsingTest {
                   "maintainer": "Yuki",
                   "oem": "Xiaomi",
                   "device": "peridot",
-                  "filename": "Lunaris-AOSP-peridot-Community-3.9-GMS-2026042812.zip",
-                  "download": "https://sourceforge.net/projects/yukiverse/files/luna/peridot/Lunaris-AOSP-peridot-Community-3.9-GMS-2026042812.zip/download",
-                  "timestamp": 1777378735,
-                  "md5": "31e3ebbe5caedfeb16d5bfe1fb22df85",
-                  "sha256": "76e5689dbba845a2fb713d9a1d768be52c6bced29edaed5de296bbb9f86dcd2a",
-                  "size": 4026617866,
-                  "version": "3.9",
-                  "buildtype": "user",
+                  "filename": "ResurrectedRemix-20261208-UNOFFICIAL-peridot.zip",
+                  "download": "https://sourceforge.net/projects/yukiverse/files/rr/peridot/ResurrectedRemix-20261208-UNOFFICIAL-peridot.zip/download",
+                  "timestamp": 1796723276,
+                  "md5": "5c1bd24108cb14ca83e72478735c085b",
+                  "sha256": "e3abc5c916b2201ae145998d62640c02508d4a90f65ffdf7a5bd52ede95cc0e5",
+                  "size": 4143852681,
+                  "version": "24.0",
+                  "buildtype": "UNOFFICIAL",
+                  "buildvariant": "gapps",
+                  "os_sdk_level": 37,
+                  "os_patch_level": "2026-11-01",
                   "forum": "",
                   "gapps": "",
                   "firmware": "https://xmfirmwareupdater.com/archive/firmware/peridot/",
                   "modem": "",
                   "bootloader": "",
                   "recovery": "https://sourceforge.net/projects/ghosuto/files/Peridot/recovery/recovery.img/download",
-                  "paypal": "",
+                  "paypal": "https://paypal.me/okaythisissomethingnew",
                   "telegram": "https://t.me/+aVq_TSmHq0FhY2Y1",
                   "dt": "",
                   "common-dt": "",
@@ -54,15 +57,19 @@ class NetworkUpdateParsingTest {
         val raw = updates[0]
         assertEquals("Yuki", raw.maintainer)
         assertEquals("peridot", raw.device)
-        assertEquals("Lunaris-AOSP-peridot-Community-3.9-GMS-2026042812.zip", raw.filename)
-        assertEquals("3.9", raw.version)
-        assertEquals(1777378735L, raw.timestamp)
-        assertEquals(4026617866L, raw.size)
+        assertEquals("ResurrectedRemix-20261208-UNOFFICIAL-peridot.zip", raw.filename)
+        assertEquals("24.0", raw.version)
+        assertEquals(1796723276L, raw.timestamp)
+        assertEquals(4143852681L, raw.size)
+        assertEquals("2026-11-01", raw.osPatchLevel)
+        assertEquals(37, raw.osSdkLevel)
+        assertEquals("https://t.me/+aVq_TSmHq0FhY2Y1", raw.telegram)
+        assertEquals("https://paypal.me/okaythisissomethingnew", raw.paypal)
 
-        val update = raw.toUpdate(fallbackSdkLevel = 36)
-        assertEquals("76e5689dbba845a2fb713d9a1d768be52c6bced29edaed5de296bbb9f86dcd2a", update.downloadId)
-        assertEquals("3.9", update.version)
-        assertEquals(36, update.osSdkLevel)
+        val update = raw.toUpdate(fallbackSdkLevel = 37)
+        assertEquals("e3abc5c916b2201ae145998d62640c02508d4a90f65ffdf7a5bd52ede95cc0e5", update.downloadId)
+        assertEquals("24.0", update.version)
+        assertEquals(37, update.osSdkLevel)
         assertNotNull(update.downloadUrl)
     }
 
@@ -71,10 +78,10 @@ class NetworkUpdateParsingTest {
         val json = """
             [
               {
-                "filename": "Lunaris-AOSP-peridot-Community-3.12.1-GMS.zip",
+                "filename": "ResurrectedRemix-24.1-20261220-UNOFFICIAL-peridot.zip",
                 "download": "https://sourceforge.net/download",
-                "timestamp": 1780000000,
-                "version": "3.12.1"
+                "timestamp": 1798000000,
+                "version": "24.1"
               }
             ]
         """.trimIndent()
@@ -82,17 +89,17 @@ class NetworkUpdateParsingTest {
         val updates = UpdateParser.parseUpdates(json)
 
         assertEquals(1, updates.size)
-        val update = updates[0].toUpdate(fallbackSdkLevel = 36)
-        assertEquals("3.12.1", update.version)
-        assertEquals(1780000000L, update.timestamp)
-        assertEquals(36, update.osSdkLevel)
+        val update = updates[0].toUpdate(fallbackSdkLevel = 37)
+        assertEquals("24.1", update.version)
+        assertEquals(1798000000L, update.timestamp)
+        assertEquals(37, update.osSdkLevel)
     }
 
     @Test
     fun testPrepareTargetUrl() {
-        val githubBlob = "https://github.com/Inventor365/evolution-peridot/blob/luna/peridot.json"
+        val githubBlob = "https://github.com/Inventor365/evolution-peridot/blob/rr-24.0/peridot.json"
         val normalized = UpdateParser.prepareTargetUrl(githubBlob)
-        assertTrue(normalized.startsWith("https://raw.githubusercontent.com/Inventor365/evolution-peridot/luna/peridot.json"))
+        assertTrue(normalized.startsWith("https://raw.githubusercontent.com/Inventor365/evolution-peridot/rr-24.0/peridot.json"))
         assertTrue(normalized.contains("_nocache="))
     }
 }

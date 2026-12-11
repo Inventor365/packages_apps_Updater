@@ -335,11 +335,11 @@ private fun UpdateItemIdleCollapsedPreview() {
                 UpdateItemState(
                     downloadId = "preview",
                     buildDate = "Apr 27",
-                    buildVersion = "Lunaris AOSP 3.12",
+                    buildVersion = "Resurrected Remix 24.0",
                     status = "",
                     isLocal = false,
                     fileSize = "1.1 GB",
-                    androidUpdateInfo = "Android 16",
+                    androidUpdateInfo = "Android 17",
                     securityUpdate = "Jan 2026",
                     installNote = R.string.list_full_install,
                     progress = null,
@@ -365,7 +365,7 @@ private fun UpdateItemIdleExpandedPreview() {
                 UpdateItemState(
                     downloadId = "preview",
                     buildDate = "Apr 27",
-                    buildVersion = "Lunaris AOSP 3.12",
+                    buildVersion = "Resurrected Remix 24.0",
                     status = "",
                     isLocal = false,
                     fileSize = "1.1 GB",
@@ -392,11 +392,11 @@ private fun UpdateItemDownloadingPreview() {
                 UpdateItemState(
                     downloadId = "preview",
                     buildDate = "Apr 27",
-                    buildVersion = "Lunaris AOSP 3.12",
+                    buildVersion = "Resurrected Remix 24.0",
                     status = "Downloading",
                     isLocal = false,
                     fileSize = "1.1 GB",
-                    androidUpdateInfo = "Android 16",
+                    androidUpdateInfo = "Android 17",
                     securityUpdate = "Jan 2026",
                     installNote = R.string.list_full_install,
                     progress =

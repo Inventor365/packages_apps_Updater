@@ -131,8 +131,8 @@ class UpdatesRepository(
         val isOlderTime = hasCurrentTime && hasUpdateTime && update.timestamp < currentTimestamp
         val isSameTime = hasCurrentTime && hasUpdateTime && update.timestamp == currentTimestamp
 
-        // Same version and same timestamp -> current running build
-        if (isSameVer && isSameTime) {
+        // Same build -> current running build (also when server JSON omits version)
+        if (isSameTime && (isSameVer || (!hasUpdateVersion && !isNewerVer))) {
             Log.d(TAG, "${update.name} is the current build (version=$currentVersion, timestamp=$currentTimestamp)")
             return false
         }

@@ -17,9 +17,10 @@ import java.util.TimeZone
  * other mirror accepts as well; the download client measures them and uses the fastest.
  */
 object SourceForgeMirrorUtils {
-    private const val PROP_PREFERRED_MIRROR = "lunaris.updater.sf_mirror"
+    private const val PROP_PREFERRED_MIRROR = "rr.updater.sf_mirror"
+    private const val PROP_FALLBACK_MIRROR = "lineage.updater.sf_mirror"
 
-    // Mirrors that served the Lunaris packages on 2026-10-06, nearest first per region
+    // Regional mirrors, nearest first per region
     private val ASIA_OCEANIA_MIRRORS = listOf(
         "excellmedia", // Hyderabad
         "onboardcloud", // Singapore
@@ -80,8 +81,10 @@ object SourceForgeMirrorUtils {
     }
 
     fun getPreferredMirror(): String? {
-        val prop = runCatching { SystemProperties.get(PROP_PREFERRED_MIRROR) }.getOrNull()
-        return if (!prop.isNullOrBlank()) prop.trim() else null
+        val primary = runCatching { SystemProperties.get(PROP_PREFERRED_MIRROR) }.getOrNull()
+        if (!primary.isNullOrBlank()) return primary.trim()
+        val fallback = runCatching { SystemProperties.get(PROP_FALLBACK_MIRROR) }.getOrNull()
+        return if (!fallback.isNullOrBlank()) fallback.trim() else null
     }
 
     fun getRegionalMirrors(): List<String> {

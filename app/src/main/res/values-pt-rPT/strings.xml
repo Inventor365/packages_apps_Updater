@@ -4,8 +4,8 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="app_name">Yuki\'s Lunaris Updater</string>
-    <string name="display_name">Yuki\'s Lunaris Updater</string>
+    <string name="app_name">Resurrected Remix Updater</string>
+    <string name="display_name">Atualizações do sistema</string>
     <string name="verification_failed_notification">Verificação falhou</string>
     <string name="verifying_download_notification">A verificar atualização</string>
     <string name="downloading_notification">A transferir</string>
@@ -57,7 +57,7 @@
     <string name="menu_stream_updates_summary">Instalar as atualizações enquanto são transferidas. Desative para poder guardar e exportar o ficheiro de instalação.</string>
     <string name="menu_delete_update">Apagar</string>
     <string name="menu_export_update">Exportar atualização</string>
-    <string name="menu_view_downloads">Ver em Transferências <xliff:g id="brand_name" example="LunarisAOSP">%1$s</xliff:g></string>
+    <string name="menu_view_downloads">Ver em Transferências <xliff:g id="brand_name" example="Resurrected Remix">%1$s</xliff:g></string>
     <string name="menu_metered_network_warning">Aviso de rede de acesso limitado</string>
     <string name="menu_metered_network_warning_summary">Avisar antes de transferir por dados móveis</string>
     <string name="menu_ab_perf_mode">Priorizar o processo de atualização</string>
@@ -80,8 +80,8 @@
     <string name="found_bug">Encontrou um erro? Reporte com o nosso guia de relatórios de erro:</string>
     <string name="updates_zero_state_title">Sem atualizações disponíveis</string>
     <string name="updates_zero_state_description">Novas compilações para este dispositivo aparecerão aqui, quando disponíveis.</string>
-    <string name="list_build_version">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
-    <string name="list_build_version_date">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
+    <string name="list_build_version">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
+    <string name="list_build_version_date">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
     <string name="list_update_size">Tamanho da atualização: <xliff:g id="size" example="1.34 GB">%1$s</xliff:g></string>
     <string name="list_security_update">Atualização de segurança: <xliff:g id="date" example="Jan 2026">%1$s</xliff:g></string>
     <string name="list_major_android_upgrade">Atualização principal do Android</string>

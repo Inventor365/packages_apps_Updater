@@ -84,12 +84,12 @@ class ParallelDownloadClient @JvmOverloads internal constructor(
 
     @Synchronized
     override fun cancel() {
-        val thread = coordinator ?: run {
+        if (coordinator == null) {
             Log.e(TAG, "Not downloading")
             return
         }
         cancelled.set(1)
-        thread.interrupt()
+        coordinator?.interrupt()
         // Unblock reads stuck on sockets. Closing a TLS socket may touch the network, so don't
         // do it on the caller's (UI) thread.
         val open = connections.toList()
@@ -174,12 +174,20 @@ class ParallelDownloadClient @JvmOverloads internal constructor(
                     }
 
                     code == HttpURLConnection.HTTP_PARTIAL -> {
+                        val contentType = connection.contentType?.lowercase().orEmpty()
+                        if (contentType.startsWith("text/html")) {
+                            throw IOException("${current.host} returned HTML instead of binary data")
+                        }
                         val total = contentRange(connection)?.total ?: -1
                         Log.i(TAG, "Resolved ${current.host}${current.path}: $total bytes")
                         return Resolved(current, total, total > 0, duplicates)
                     }
 
                     code == HttpURLConnection.HTTP_OK -> {
+                        val contentType = connection.contentType?.lowercase().orEmpty()
+                        if (contentType.startsWith("text/html")) {
+                            throw IOException("${current.host} returned HTML instead of binary data")
+                        }
                         Log.i(TAG, "${current.host} doesn't support ranges")
                         return Resolved(current, connection.contentLengthLong, false, duplicates)
                     }
@@ -301,6 +309,10 @@ class ParallelDownloadClient @JvmOverloads internal constructor(
         try {
             val code = connection.responseCode
             if (code != HttpURLConnection.HTTP_OK) throw IOException("HTTP $code")
+            val contentType = connection.contentType?.lowercase().orEmpty()
+            if (contentType.startsWith("text/html")) {
+                throw IOException("${resolved.url.host} returned HTML instead of binary data")
+            }
             val total = connection.contentLengthLong
             callback.onResponse(object : DownloadClient.Headers {
                 override fun get(name: String): String? = connection.getHeaderField(name)
@@ -907,7 +919,7 @@ class ParallelDownloadClient @JvmOverloads internal constructor(
 
     companion object {
         private const val TAG = "ParallelDownloadClient"
-        private const val USER_AGENT = "LunarisUpdater/1.0"
+        private const val USER_AGENT = "RRUpdater/1.0"
         private const val MAX_REDIRECTS = 10
         private const val BUFFER_SIZE = 64 * 1024
         private const val HTTP_GONE = 410

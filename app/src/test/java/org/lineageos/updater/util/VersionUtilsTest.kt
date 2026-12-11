@@ -53,27 +53,29 @@ class VersionUtilsTest {
 
     @Test
     fun testPrefixCleaning() {
-        assertTrue(VersionUtils.isSame("v3.12", "3.12"))
-        assertTrue(VersionUtils.isSame("V3.12", "3.12"))
+        assertTrue(VersionUtils.isSame("v24.0", "24.0"))
+        assertTrue(VersionUtils.isSame("V24.0", "24.0"))
+        assertTrue(VersionUtils.isSame("ResurrectedRemix-24.0", "24.0"))
+        assertTrue(VersionUtils.isSame("rr-24.0", "24.0"))
         assertTrue(VersionUtils.isSame("Lunaris-3.12", "3.12"))
         assertTrue(VersionUtils.isSame("Lunaris-AOSP-3.12", "3.12"))
-        assertTrue(VersionUtils.isNewer("v3.12.1", "3.12"))
-        assertTrue(VersionUtils.isNewer("Lunaris-3.12.1", "Lunaris-3.12"))
+        assertTrue(VersionUtils.isNewer("24.1", "24.0"))
+        assertTrue(VersionUtils.isNewer("ResurrectedRemix-24.0.1", "ResurrectedRemix-24.0"))
     }
 
     @Test
     fun testExtractVersionFromFilename() {
         assertEquals(
-            "3.12",
-            VersionUtils.extractVersionFromFilename("Lunaris-AOSP-peridot-Community-3.12-GMS-2026042812.zip")
+            "24.0",
+            VersionUtils.extractVersionFromFilename("ResurrectedRemix-24.0-20261208-UNOFFICIAL-peridot.zip")
+        )
+        assertEquals(
+            null,
+            VersionUtils.extractVersionFromFilename("ResurrectedRemix-20261208-UNOFFICIAL-peridot.zip")
         )
         assertEquals(
             "3.12.1",
             VersionUtils.extractVersionFromFilename("Lunaris-AOSP-peridot-Community-3.12.1-GMS-2026042812.zip")
-        )
-        assertEquals(
-            "3.9",
-            VersionUtils.extractVersionFromFilename("Lunaris-AOSP-peridot-Community-3.9-GMS-2026042812.zip")
         )
         assertEquals(
             "3.12-hotfix1",

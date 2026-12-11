@@ -30,8 +30,8 @@ android {
         applicationId = "org.lineageos.updater"
         minSdk = 34
         targetSdk = 34
-        versionCode = 5
-        versionName = "3.12.4"
+        versionCode = 6
+        versionName = "24.0"
     }
 
     buildTypes {

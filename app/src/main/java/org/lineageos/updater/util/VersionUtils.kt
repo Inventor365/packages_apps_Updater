@@ -9,13 +9,14 @@ package org.lineageos.updater.util
 object VersionUtils {
 
     /**
-     * Cleans a version string by stripping common prefixes (e.g. "v", "V", "Lunaris-", "Lunaris-AOSP-", "lineage-")
+     * Cleans a version string by stripping common prefixes (e.g. "v", "V", "ResurrectedRemix-", "lineage-")
      */
     fun cleanVersion(version: String): String {
         var v = version.trim()
         val prefixes = listOf(
+            "ResurrectedRemix-", "ResurrectedRemix_", "resurrectedremix-", "resurrectedremix_",
             "Lunaris-AOSP-", "Lunaris-", "Lunaris_", "lunaris-", "lunaris_",
-            "lineage-", "lineage_", "crDroidAndroid-", "crdroid-", "update-",
+            "lineage-", "lineage_", "crDroidAndroid-", "crdroid-", "rr-", "rr_", "update-",
             "v", "V"
         )
         for (prefix in prefixes) {
@@ -125,7 +126,7 @@ object VersionUtils {
      */
     fun extractVersionFromFilename(filename: String): String? {
         if (filename.isBlank()) return null
-        val regex = Regex("""(?i)(?:lunaris|lineage|crdroid|aosp)?[^\d]*(\d+\.\d+(?:\.\d+)?(?:[-_](?:hotfix|patch|p|rc|beta|alpha)\d*)?)""")
+        val regex = Regex("""(?i)(?:resurrectedremix|lunaris|lineage|crdroid|aosp|rr)?[^\d]*(\d+\.\d+(?:\.\d+)?(?:[-_](?:hotfix|patch|p|rc|beta|alpha)\d*)?)""")
         return regex.find(filename)?.groupValues?.getOrNull(1)
     }
 

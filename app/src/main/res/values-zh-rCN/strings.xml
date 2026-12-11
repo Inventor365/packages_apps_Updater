@@ -4,8 +4,8 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="app_name">Yuki\'s Lunaris Updater</string>
-    <string name="display_name">Yuki\'s Lunaris Updater</string>
+    <string name="app_name">Resurrected Remix Updater</string>
+    <string name="display_name">系统更新</string>
     <string name="verification_failed_notification">验证失败</string>
     <string name="verifying_download_notification">正在验证更新</string>
     <string name="downloading_notification">下载中</string>
@@ -57,7 +57,7 @@
     <string name="menu_stream_updates_summary">下载过程中自动安装更新。禁用此功能可保存更新包以供导出。</string>
     <string name="menu_delete_update">删除</string>
     <string name="menu_export_update">导出更新</string>
-    <string name="menu_view_downloads">查看 <xliff:g id="brand_name" example="LunarisAOSP">%1$s</xliff:g> 的下载</string>
+    <string name="menu_view_downloads">查看 <xliff:g id="brand_name" example="Resurrected Remix">%1$s</xliff:g> 的下载</string>
     <string name="menu_metered_network_warning">按流量计费网络警告</string>
     <string name="menu_metered_network_warning_summary">使用移动数据下载前请发出警告</string>
     <string name="menu_ab_perf_mode">更新进程优先</string>
@@ -80,8 +80,8 @@
     <string name="found_bug">发现问题？请使用我们的漏洞报告指南进行报告：</string>
     <string name="updates_zero_state_title">暂无可用更新</string>
     <string name="updates_zero_state_description">此设备的新版本将在可用时在此处显示。</string>
-    <string name="list_build_version">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
-    <string name="list_build_version_date">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
+    <string name="list_build_version">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
+    <string name="list_build_version_date">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
     <string name="list_update_size">更新大小：<xliff:g id="size" example="1.34 GB">%1$s</xliff:g></string>
     <string name="list_security_update">安全更新：<xliff:g id="date" example="Jan 2026">%1$s</xliff:g></string>
     <string name="list_major_android_upgrade">重大 Android 升级</string>

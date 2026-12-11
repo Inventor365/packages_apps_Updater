@@ -14,6 +14,6 @@ data class DeviceMetadata(
 ) {
     companion object {
         const val DEFAULT_TELEGRAM = "https://t.me/+aVq_TSmHq0FhY2Y1"
-        const val DEFAULT_PAYPAL = "https://paypal.me/ghosuto007"
+        const val DEFAULT_PAYPAL = "https://paypal.me/okaythisissomethingnew"
     }
 }

@@ -4,8 +4,8 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="app_name">Yuki\'s Lunaris Updater</string>
-    <string name="display_name">Yuki\'s Lunaris Updater</string>
+    <string name="app_name">Resurrected Remix Updater</string>
+    <string name="display_name">システムアップデート</string>
     <string name="verification_failed_notification">検証に失敗しました</string>
     <string name="verifying_download_notification">アップデートを検証中</string>
     <string name="downloading_notification">ダウンロード中</string>
@@ -57,7 +57,7 @@
     <string name="menu_stream_updates_summary">ダウンロード中にアップデートをインストールします。エクスポート用のアップデートパッケージの保存するには無効にしてください。</string>
     <string name="menu_delete_update">削除</string>
     <string name="menu_export_update">アップデートのエクスポート</string>
-    <string name="menu_view_downloads"><xliff:g id="brand_name" example="LunarisAOSP">%1$s</xliff:g> ダウンロードで表示</string>
+    <string name="menu_view_downloads"><xliff:g id="brand_name" example="Resurrected Remix">%1$s</xliff:g> ダウンロードで表示</string>
     <string name="menu_metered_network_warning">従量制課金接続の警告</string>
     <string name="menu_metered_network_warning_summary">モバイルデータでダウンロードする前に警告する</string>
     <string name="menu_ab_perf_mode">更新プロセスを優先する</string>
@@ -80,8 +80,8 @@
     <string name="found_bug">バグを見つけましたか？バグレポートガイドの通りに報告してください：</string>
     <string name="updates_zero_state_title">アップデートはありません</string>
     <string name="updates_zero_state_description">利用可能な場合、このデバイスの新しいビルドがここに表示されます。</string>
-    <string name="list_build_version">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
-    <string name="list_build_version_date">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
+    <string name="list_build_version">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
+    <string name="list_build_version_date">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
     <string name="list_update_size">アップデートのサイズ: <xliff:g id="size" example="1.34 GB">%1$s</xliff:g></string>
     <string name="list_security_update">セキュリティアップデート: <xliff:g id="date" example="Jan 2026">%1$s</xliff:g></string>
     <string name="list_major_android_upgrade">メジャー Android アップグレード</string>

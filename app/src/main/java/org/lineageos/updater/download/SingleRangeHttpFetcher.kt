@@ -30,7 +30,7 @@ class SingleRangeHttpFetcher(private val url: String) {
         val request = Request.Builder()
             .url(url)
             .header("Range", "bytes=$offset-$endOffset")
-            .header("User-Agent", "LunarisUpdater/1.0")
+            .header("User-Agent", "RRUpdater/1.0")
             .build()
 
         client.newCall(request).execute().use { response ->

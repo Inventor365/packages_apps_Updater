@@ -4,8 +4,8 @@
      SPDX-License-Identifier: Apache-2.0
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
-    <string name="app_name">Yuki\'s Lunaris Updater</string>
-    <string name="display_name">Yuki\'s Lunaris Updater</string>
+    <string name="app_name">Resurrected Remix Updater</string>
+    <string name="display_name">Actualizări de sistem</string>
     <string name="verification_failed_notification">Verificarea a eșuat</string>
     <string name="verifying_download_notification">Verificare actualizare</string>
     <string name="downloading_notification">Descărcare</string>
@@ -57,7 +57,7 @@
     <string name="menu_stream_updates_summary">Instalați actualizările în timpul descărcării. Dezactivați pentru a salva pachetele de actualizare pentru export.</string>
     <string name="menu_delete_update">Șterge</string>
     <string name="menu_export_update">Exportează actualizarea</string>
-    <string name="menu_view_downloads">Vezi pe <xliff:g id="brand_name" example="LunarisAOSP">%1$s</xliff:g> Descărcări</string>
+    <string name="menu_view_downloads">Vezi pe <xliff:g id="brand_name" example="Resurrected Remix">%1$s</xliff:g> Descărcări</string>
     <string name="menu_metered_network_warning">Avertizare rețea contorizată</string>
     <string name="menu_metered_network_warning_summary">Avertizează înainte de a descărca pe date mobile</string>
     <string name="menu_ab_perf_mode">Proces update prioritar</string>
@@ -80,8 +80,8 @@
     <string name="found_bug">Ați găsit un bug? Raportați-l cu ghidul nostru de raportare a erorilor:</string>
     <string name="updates_zero_state_title">Nu există actualizări disponibile</string>
     <string name="updates_zero_state_description">Noi build-uri pentru acest dispozitiv vor apărea aici atunci când vor fi disponibile.</string>
-    <string name="list_build_version">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
-    <string name="list_build_version_date">LunarisAOSP <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
+    <string name="list_build_version">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g></string>
+    <string name="list_build_version_date">Resurrected Remix <xliff:g id="version" example="14.1">%1$s</xliff:g> - <xliff:g id="date" example="July 11, 2017">%2$s</xliff:g></string>
     <string name="list_update_size">Dimensiune actualizare: <xliff:g id="size" example="1.34 GB">%1$s</xliff:g></string>
     <string name="list_security_update">Actualizare de securitate: <xliff:g id="date" example="Jan 2026">%1$s</xliff:g></string>
     <string name="list_major_android_upgrade">Îmbunătățire majoră Android</string>
