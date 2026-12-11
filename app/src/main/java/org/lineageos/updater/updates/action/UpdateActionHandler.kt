@@ -206,8 +206,9 @@ class UpdateActionHandler(
             }
 
             UpdateActionType.VIEW_DOWNLOADS -> try {
-                val rawUrl = activity.getString(R.string.menu_downloads_url, DeviceInfoUtils.device)
-                val url = rawUrl.replace("{device}", DeviceInfoUtils.device)
+                val url = update.downloadUrl?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: activity.getString(R.string.menu_downloads_url, DeviceInfoUtils.device)
+                        .replace("{device}", DeviceInfoUtils.device)
                 activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
             } catch (e: ActivityNotFoundException) {
                 Log.w(TAG, "No app can open the downloads page", e)
