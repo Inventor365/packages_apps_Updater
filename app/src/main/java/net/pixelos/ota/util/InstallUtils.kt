@@ -25,13 +25,16 @@ object InstallUtils {
     fun getBlockedReason(update: Update) = when {
         !DeviceInfoUtils.isDowngradingAllowed &&
                 (update.timestamp < DeviceInfoUtils.buildDateTimestamp ||
-                        update.osSdkLevel < DeviceInfoUtils.sdkLevel) -> BlockedReason.DOWNGRADE
+                        update.osSdkLevel < DeviceInfoUtils.sdkLevel ||
+                        SecurityPatch.check(update.osPatchLevel) == SecurityPatch.Check.DOWNGRADE) ->
+            BlockedReason.DOWNGRADE
 
         !DeviceInfoUtils.isMajorUpdateAllowed &&
                 update.osSdkLevel > DeviceInfoUtils.sdkLevel -> BlockedReason.VERSION_UNSUPPORTED
 
         else -> BlockedReason.NONE
     }
+
 
     @JvmStatic
     fun canInstall(update: Update) = getBlockedReason(update) == BlockedReason.NONE

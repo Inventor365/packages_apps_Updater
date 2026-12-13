@@ -24,9 +24,10 @@ sealed interface ChangelogState {
 
 class ChangelogRepository(private val context: Context) {
     private val client = OkHttpClient.Builder()
-        .callTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(false)
+        .callTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
+
 
     @Volatile
     private var cachedKey: String? = null

@@ -13,6 +13,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import android.os.FileUtils as OsFileUtils
 
 object FileUtils {
@@ -69,5 +70,23 @@ object FileUtils {
         }
     } catch (_: Exception) {
         null
+    }
+
+    /**
+     * Computes lowercase hexadecimal SHA-256 of [file] using a streaming buffer.
+     */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

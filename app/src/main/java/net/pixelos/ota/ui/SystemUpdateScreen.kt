@@ -7,6 +7,7 @@
 
 package net.pixelos.ota.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -479,9 +480,13 @@ private fun SystemUpdateTopBar(
                         text = { Text(stringResource(R.string.report_issues)) },
                         onClick = {
                             menuExpanded = false
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, reportIssueUrl.toUri())
-                            )
+                            try {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, reportIssueUrl.toUri())
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                            }
+
                         },
                     )
                 }

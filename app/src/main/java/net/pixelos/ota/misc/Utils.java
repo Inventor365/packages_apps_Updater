@@ -19,6 +19,7 @@ import net.pixelos.ota.data.Update;
 import net.pixelos.ota.data.source.local.UpdatesLocalDataSource;
 import net.pixelos.ota.data.source.local.UpdatesDatabase;
 import net.pixelos.ota.deviceinfo.DeviceInfoUtils;
+import net.pixelos.ota.download.PartialDownload;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -129,16 +130,24 @@ public class Utils {
         }
 
         // Ideally the database is empty when we get here
-        List<String> knownPaths = new ArrayList<>();
+        List<File> knownFiles = new ArrayList<>();
         UpdatesLocalDataSource db =
                 new UpdatesLocalDataSource(UpdatesDatabase.getInstance(context).updateDao());
         for (Update update : db.getUpdates()) {
             if (update.getFile() != null) {
-                knownPaths.add(update.getFile().getAbsolutePath());
+                knownFiles.add(update.getFile());
             }
         }
         for (File file : files) {
-            if (!knownPaths.contains(file.getAbsolutePath())) {
+            boolean known = false;
+            for (File knownFile : knownFiles) {
+                if (PartialDownload.belongsTo(file, knownFile)) {
+                    known = true;
+                    break;
+                }
+            }
+            if (!known) {
+
                 Log.d(TAG, "Deleting " + file.getAbsolutePath());
                 //noinspection ResultOfMethodCallIgnored
                 file.delete();

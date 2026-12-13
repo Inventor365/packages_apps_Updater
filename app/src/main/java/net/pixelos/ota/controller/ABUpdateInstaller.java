@@ -21,6 +21,8 @@ import net.pixelos.ota.data.UserPreferencesRepository;
 import net.pixelos.ota.download.SingleRangeHttpFetcher;
 import net.pixelos.ota.misc.Constants;
 import net.pixelos.ota.misc.Utils;
+import net.pixelos.ota.util.SecurityPatch;
+import net.pixelos.ota.util.ZipEntryLocator;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -49,6 +51,7 @@ class ABUpdateInstaller {
 
     private final UpdateEngine mUpdateEngine;
     private boolean mBound;
+    private volatile boolean mStartingInstall;
 
     private boolean mFinalizing;
     private int mProgress;
@@ -66,7 +69,9 @@ class ABUpdateInstaller {
 
             switch (status) {
                 case UpdateEngine.UpdateStatusConstants.DOWNLOADING:
+                case UpdateEngine.UpdateStatusConstants.VERIFYING:
                 case UpdateEngine.UpdateStatusConstants.FINALIZING: {
+                    mStartingInstall = false;
                     if (update.getStatus() != UpdateStatus.INSTALLING) {
                         update = update.withStatus(UpdateStatus.INSTALLING);
                         mUpdaterController.setUpdate(mDownloadId, update);
@@ -95,6 +100,10 @@ class ABUpdateInstaller {
                 break;
 
                 case UpdateEngine.UpdateStatusConstants.IDLE: {
+                    if (mStartingInstall) {
+                        // update_engine emits IDLE right on bind() before applyPayload() runs.
+                        break;
+                    }
                     // The service was restarted because we thought we were installing an
                     // update, but we aren't, so clear everything.
                     installationDone(false);
@@ -188,23 +197,47 @@ class ABUpdateInstaller {
             return;
         }
 
+        Update update = mUpdaterController.getUpdate(downloadId);
+        SecurityPatch.Check splCheck = update != null
+                ? SecurityPatch.check(update.getOsPatchLevel()) : SecurityPatch.Check.OK;
+        if (splCheck == SecurityPatch.Check.DOWNGRADE) {
+            Log.e(TAG, "Refusing real security patch downgrade: " + update.getOsPatchLevel());
+            mUpdaterController.markInstallationFailed(downloadId);
+            mUpdaterController.notifyUpdateChange(downloadId);
+            return;
+        }
+
         long offset;
+        long payloadSize;
         String[] headerKeyValuePairs;
         try {
-            ZipFile zipFile = new ZipFile(file);
-            offset = Utils.getZipEntryOffset(zipFile, Constants.AB_PAYLOAD_BIN_PATH);
-            ZipEntry payloadPropEntry = zipFile.getEntry(Constants.AB_PAYLOAD_PROPERTIES_PATH);
-            try (InputStream is = zipFile.getInputStream(payloadPropEntry);
-                 InputStreamReader isr = new InputStreamReader(is);
-                 BufferedReader br = new BufferedReader(isr)) {
-                List<String> lines = new ArrayList<>();
-                for (String line; (line = br.readLine()) != null;) {
-                    lines.add(line);
+            ZipEntryLocator.StoredEntry payload =
+                    ZipEntryLocator.locateStored(file, Constants.AB_PAYLOAD_BIN_PATH);
+            offset = payload.getDataOffset();
+            payloadSize = payload.getSize();
+            try (ZipFile zipFile = new ZipFile(file)) {
+                ZipEntry payloadPropEntry = zipFile.getEntry(Constants.AB_PAYLOAD_PROPERTIES_PATH);
+                if (payloadPropEntry == null) {
+                    throw new IOException("Missing " + Constants.AB_PAYLOAD_PROPERTIES_PATH);
                 }
-                headerKeyValuePairs = new String[lines.size()];
-                headerKeyValuePairs = lines.toArray(headerKeyValuePairs);
+                try (InputStream is = zipFile.getInputStream(payloadPropEntry);
+                     InputStreamReader isr = new InputStreamReader(is);
+                     BufferedReader br = new BufferedReader(isr)) {
+                    List<String> lines = new ArrayList<>();
+                    for (String line; (line = br.readLine()) != null;) {
+                        String trimmed = line.trim();
+                        if (!trimmed.isEmpty()) {
+                            lines.add(trimmed);
+                        }
+                    }
+                    if (splCheck == SecurityPatch.Check.MISREPORTED
+                            && !lines.contains(SecurityPatch.SPL_DOWNGRADE_HEADER)) {
+                        Log.i(TAG, "Adding SPL_DOWNGRADE=1 for spoofed security patch property");
+                        lines.add(SecurityPatch.SPL_DOWNGRADE_HEADER);
+                    }
+                    headerKeyValuePairs = lines.toArray(new String[0]);
+                }
             }
-            zipFile.close();
         } catch (IOException | IllegalArgumentException e) {
             Log.e(TAG, "Could not prepare " + file, e);
             mUpdaterController.markInstallationFailed(downloadId);
@@ -213,7 +246,7 @@ class ABUpdateInstaller {
         }
 
         String zipFileUri = "file://" + file.getAbsolutePath();
-        applyUpdate(zipFileUri, offset, 0, headerKeyValuePairs);
+        applyUpdate(zipFileUri, offset, payloadSize, headerKeyValuePairs);
     }
 
     public void installStreaming(String downloadId) {
@@ -229,11 +262,26 @@ class ABUpdateInstaller {
 
         new Thread(() -> {
             try {
-                String[] headerKeyValuePairs = fetchPayloadProperties(downloadUrl,
+                SecurityPatch.Check splCheck = SecurityPatch.check(update.getOsPatchLevel());
+                if (splCheck == SecurityPatch.Check.DOWNGRADE) {
+                    throw new IOException("Refusing real security patch downgrade");
+                }
+                String[] rawHeaders = fetchPayloadProperties(downloadUrl,
                         update.getPayloadPropertiesOffset(),
                         update.getPayloadPropertiesSize());
+                List<String> lines = new ArrayList<>();
+                for (String line : rawHeaders) {
+                    String trimmed = line.trim();
+                    if (!trimmed.isEmpty()) {
+                        lines.add(trimmed);
+                    }
+                }
+                if (splCheck == SecurityPatch.Check.MISREPORTED
+                        && !lines.contains(SecurityPatch.SPL_DOWNGRADE_HEADER)) {
+                    lines.add(SecurityPatch.SPL_DOWNGRADE_HEADER);
+                }
                 applyUpdate(downloadUrl, update.getPayloadOffset(),
-                        update.getPayloadSize(), headerKeyValuePairs);
+                        update.getPayloadSize(), lines.toArray(new String[0]));
             } catch (IOException | ServiceSpecificException e) {
                 Log.e(TAG, "Could not prepare streaming update", e);
                 mUpdaterController.markInstallationFailed(downloadId);
@@ -251,9 +299,11 @@ class ABUpdateInstaller {
 
     private void applyUpdate(String url, long offset, long size,
             String[] headerKeyValuePairs) {
+        mStartingInstall = true;
         if (!mBound) {
             mBound = mUpdateEngine.bind(mUpdateEngineCallback);
             if (!mBound) {
+                mStartingInstall = false;
                 Log.e(TAG, "Could not bind");
                 mUpdaterController.markInstallationFailed(mDownloadId);
                 mUpdaterController.notifyUpdateChange(mDownloadId);
@@ -263,9 +313,14 @@ class ABUpdateInstaller {
 
         applyPerformanceMode(mUserPreferencesRepository.getAbPerfModeBlocking());
 
+        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                .putString(PREF_INSTALLING_AB_ID, mDownloadId)
+                .apply();
+
         try {
             mUpdateEngine.applyPayload(url, offset, size, headerKeyValuePairs);
         } catch (ServiceSpecificException e) {
+            mStartingInstall = false;
             if (e.errorCode == 66 /* kUpdateAlreadyInstalled */) {
                 installationDone(true);
                 Update update = mUpdaterController.getUpdate(mDownloadId);
@@ -274,17 +329,17 @@ class ABUpdateInstaller {
                 mUpdaterController.notifyUpdateChange(mDownloadId);
                 return;
             }
-            throw e;
+            Log.e(TAG, "applyPayload failed: errorCode=" + e.errorCode, e);
+            installationDone(false);
+            mUpdaterController.markInstallationFailed(mDownloadId);
+            mUpdaterController.notifyUpdateChange(mDownloadId);
+            return;
         }
 
         Update update = mUpdaterController.getUpdate(mDownloadId);
         mUpdaterController.setUpdate(mDownloadId,
                 update.withStatus(UpdateStatus.INSTALLING));
         mUpdaterController.notifyUpdateChange(mDownloadId);
-
-        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
-                .putString(PREF_INSTALLING_AB_ID, mDownloadId)
-                .apply();
 
     }
 
@@ -330,7 +385,12 @@ class ABUpdateInstaller {
             return;
         }
 
-        mUpdateEngine.cancel();
+        try {
+            mUpdateEngine.cancel();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not cancel update_engine", e);
+        }
+        mStartingInstall = false;
         installationDone(false);
 
         Update update = mUpdaterController.getUpdate(mDownloadId);
@@ -351,7 +411,12 @@ class ABUpdateInstaller {
             return;
         }
 
-        mUpdateEngine.suspend();
+        try {
+            mUpdateEngine.suspend();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not suspend update_engine", e);
+            return;
+        }
 
         Update update = mUpdaterController.getUpdate(mDownloadId);
         mUpdaterController.setUpdate(mDownloadId,
@@ -375,7 +440,13 @@ class ABUpdateInstaller {
             return;
         }
 
-        mUpdateEngine.resume();
+        try {
+            mUpdateEngine.resume();
+        } catch (Exception e) {
+            Log.w(TAG, "Could not resume update_engine", e);
+            return;
+        }
+
 
         Update update = mUpdaterController.getUpdate(mDownloadId);
         mUpdaterController.setUpdate(mDownloadId, update.toBuilder()

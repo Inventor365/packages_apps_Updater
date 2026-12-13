@@ -18,9 +18,9 @@
          The path is relative to the root of the external storage.-->
     <string name="export_path" translatable="false">PixelOS updates/</string>
 
-    <!-- Placeholders: {branch} is net.pixelos.version; {device} is ro.custom.device. -->
-    <string name="updater_server_url" translatable="false">https://raw.githubusercontent.com/PixelOS-AOSP/official_devices/{branch}/API/updater/{device}.json</string>
-    <string name="changelog_url" translatable="false">https://raw.githubusercontent.com/PixelOS-AOSP/official_devices/{branch}/API/updater/changelogs/{device}.md</string>
+    <!-- YukiVerse PixelOS OTA feed (Inventor365/evolution-peridot pixelos branch) -->
+    <string name="updater_server_url" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/pixelos/{device}.json</string>
+    <string name="changelog_url" translatable="false">https://raw.githubusercontent.com/Inventor365/evolution-peridot/pixelos/changelog.txt</string>
 
     <string name="verification_failed_notification">Verification failed</string>
     <string name="verifying_download_notification">Verifying update</string>
@@ -134,11 +134,10 @@
     <string name="header_build_version" translatable="false">PixelOS <xliff:g id="version" example="17.0">%1$s</xliff:g></string>
     <string name="build_date">Build date</string>
     <string name="security_update">Security update</string>
-    <string name="report_issues">Report issues</string>
-    <!-- Empty by default; products may overlay a canonical issue-reporting URL. -->
-    <string name="report_issue_url" translatable="false" />
+    <string name="report_issues">Yukiverse Telegram</string>
+    <string name="report_issue_url" translatable="false">https://t.me/+aVq_TSmHq0FhY2Y1</string>
     <string name="header_review_updates">Review updates and recent changes on</string>
-    <string name="header_download_url" translatable="false">download.pixelos.net</string>
+    <string name="header_download_url" translatable="false">sourceforge.net/projects/yukiverse/files/pixelos/peridot/</string>
     <string name="found_bug">Found a bug? Report it with our bug report guide:</string>
 
     <string name="updates_zero_state_title">No updates available</string>

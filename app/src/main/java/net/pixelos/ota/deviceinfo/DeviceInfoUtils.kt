@@ -41,10 +41,11 @@ object DeviceInfoUtils : SettingsLibDeviceInfoUtils() {
     val isABDevice: Boolean = SystemProperties.getBoolean(PROP_AB_DEVICE, false)
 
     @JvmStatic
-    val buildType: String = SystemProperties.get(PROP_BUILD_TYPE)
+    val buildType: String = SystemProperties.get(PROP_BUILD_TYPE, "").ifBlank { "unofficial" }
 
     @JvmStatic
-    val otaBranch: String = SystemProperties.get(PROP_OTA_BRANCH)
+    val otaBranch: String = SystemProperties.get(PROP_OTA_BRANCH, "").ifBlank { "seventeen" }
+
 
     // Mutable at runtime
     @JvmStatic

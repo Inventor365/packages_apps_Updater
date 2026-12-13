@@ -23,30 +23,30 @@ class UpdatesNetworkDataSource(private val context: Context) {
             require(DeviceInfoUtils.device.isNotBlank()) {
                 "Missing ro.custom.device"
             }
-            require(DeviceInfoUtils.otaBranch.isNotBlank()) {
-                "Missing net.pixelos.version"
-            }
-            require(DeviceInfoUtils.buildType.isNotBlank()) {
-                "Missing net.pixelos.build_type"
-            }
             return base
                 .replace("{device}", DeviceInfoUtils.device)
                 .replace("{branch}", DeviceInfoUtils.otaBranch)
         }
 
     private val client = OkHttpClient.Builder()
-        .callTimeout(10, TimeUnit.SECONDS)
-        .followRedirects(false)
+        .callTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
         .build()
 
     fun fetchUpdates(): List<NetworkUpdate> {
         val request = Request.Builder()
             .url(serverUrl)
+            .header("Accept", "application/json")
             .build()
 
         val responseBody = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 throw IOException("Unexpected HTTP status: ${response.code}")
+            }
+
+            val contentType = response.header("Content-Type").orEmpty().lowercase()
+            if (contentType.contains("text/html")) {
+                throw IOException("Unexpected HTML response from update server")
             }
 
             val body = response.body ?: throw IOException("Empty response body")
@@ -59,11 +59,16 @@ class UpdatesNetworkDataSource(private val context: Context) {
             if (hasMore) {
                 throw IOException("Update response exceeds $MAX_RESPONSE_BYTES bytes")
             }
-            source.buffer.readByteArray().decodeToString()
+            source.buffer.readByteArray().decodeToString().trim()
+        }
+
+        if (!responseBody.startsWith("[") && !responseBody.startsWith("{")) {
+            throw IOException("Update feed is not valid JSON")
         }
 
         return Json.decodeFromString<List<NetworkUpdate>>(responseBody).onEach { it.validate() }
     }
+
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 1024L * 1024L
