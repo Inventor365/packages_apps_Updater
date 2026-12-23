@@ -127,6 +127,7 @@ private fun PreferencesContent(
     val batteryState by
         batteryMonitor.batteryState.collectAsStateWithLifecycle(batteryMonitor.currentBatteryState)
     val autoDelete by repository.autoDeleteFlow.collectAsStateWithLifecycle(true)
+    val autoDownload by repository.autoDownloadFlow.collectAsStateWithLifecycle(false)
     val streamUpdates by repository.streamUpdatesFlow.collectAsStateWithLifecycle(true)
     val checkInterval by
         repository.checkIntervalFlow.collectAsStateWithLifecycle(CheckInterval.default)
@@ -156,6 +157,19 @@ private fun PreferencesContent(
     }
 
     UpdaterGroup(title = stringResource(R.string.pref_category_download_install)) {
+        UpdaterSwitchRow(
+            title = stringResource(R.string.menu_auto_download),
+            summary =
+                stringResource(
+                    if (periodicCheckEnabled) R.string.menu_auto_download_summary
+                    else R.string.menu_auto_download_summary_disabled
+                ),
+            checked = autoDownload && periodicCheckEnabled,
+            enabled = periodicCheckEnabled,
+            onCheckedChange = { value ->
+                coroutineScope.launch { repository.setAutoDownload(value) }
+            },
+        )
         if (isABDevice) {
             UpdaterSwitchRow(
                 title = stringResource(R.string.menu_stream_updates),

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import org.lineageos.updater.autodownload.AutoDownloadManager
 import org.lineageos.updater.data.source.local.UpdatesLocalDataSource
 import org.lineageos.updater.data.source.network.UpdatesNetworkDataSource
 import org.lineageos.updater.data.source.network.toUpdate
@@ -28,6 +29,7 @@ class UpdatesRepository(
     private val notificationHelper: NotificationHelper,
     private val networkDataSource: UpdatesNetworkDataSource,
     private val localDataSource: UpdatesLocalDataSource,
+    private val autoDownloadManager: AutoDownloadManager,
 ) {
     private val _deviceMetadata = MutableStateFlow(DeviceMetadata())
     val deviceMetadata: StateFlow<DeviceMetadata> = _deviceMetadata.asStateFlow()
@@ -72,7 +74,10 @@ class UpdatesRepository(
             .map { it.toUpdate() }
             .filter { filterUpdates(it) }
 
-        if (networkUpdates.isEmpty()) return System.currentTimeMillis()
+        if (networkUpdates.isEmpty()) {
+            autoDownloadManager.onUpdatesFetched(networkUpdates)
+            return System.currentTimeMillis()
+        }
 
         val networkIds = networkUpdates.map { it.downloadId }.toSet()
 
@@ -106,6 +111,8 @@ class UpdatesRepository(
                 localDataSource.removeUpdate(it.downloadId)
             }
         }
+
+        autoDownloadManager.onUpdatesFetched(networkUpdates)
 
         return System.currentTimeMillis()
     }

@@ -10,6 +10,7 @@ import com.android.settingslib.spa.framework.common.SettingsPageProviderReposito
 import com.android.settingslib.spa.framework.common.SpaEnvironment
 import com.android.settingslib.spa.framework.common.SpaEnvironmentFactory
 import kotlinx.coroutines.MainScope
+import org.lineageos.updater.autodownload.AutoDownloadManager
 import org.lineageos.updater.data.AppStateRepository
 import org.lineageos.updater.data.UpdatesRepository
 import org.lineageos.updater.data.UserPreferencesRepository
@@ -34,12 +35,22 @@ class UpdaterApplication : Application() {
     val notificationHelper by lazy { NotificationHelper(applicationContext) }
     val appStateRepository by lazy { AppStateRepository(applicationContext) }
     val userPreferencesRepository by lazy { UserPreferencesRepository(applicationContext) }
+    val autoDownloadManager by lazy {
+        AutoDownloadManager(
+            context = applicationContext,
+            coroutineScope = coroutineScope,
+            networkMonitor = networkMonitor,
+            appStateRepository = appStateRepository,
+            userPreferencesRepository = userPreferencesRepository,
+        )
+    }
     val updatesRepository by lazy {
         UpdatesRepository(
             networkMonitor = networkMonitor,
             notificationHelper = notificationHelper,
             networkDataSource = networkDataSource,
             localDataSource = localDataSource,
+            autoDownloadManager = autoDownloadManager,
         )
     }
 

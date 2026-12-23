@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import org.lineageos.updater.autodownload.AutoDownloadWorker
 import org.lineageos.updater.deviceinfo.DeviceInfoUtils
 import org.lineageos.updater.updatescheck.UpdatesCheckWorker
 import java.io.IOException
@@ -35,6 +36,7 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
 private object UserPreferencesKeys {
     val AB_PERF_MODE = booleanPreferencesKey("ab_perf_mode")
     val AUTO_DELETE = booleanPreferencesKey("auto_delete_updates")
+    val AUTO_DOWNLOAD = booleanPreferencesKey("auto_download_wifi")
     val CHECK_INTERVAL = stringPreferencesKey("check_interval")
     val METERED_NETWORK_WARNING = booleanPreferencesKey("metered_network_warning")
     val PERIODIC_CHECK_ENABLED = booleanPreferencesKey("periodic_check_enabled")
@@ -70,6 +72,26 @@ class UserPreferencesRepository(context: Context) {
 
     suspend fun setAutoDelete(value: Boolean) {
         userPreferences.edit { it[UserPreferencesKeys.AUTO_DELETE] = value }
+    }
+
+    val autoDownloadFlow: Flow<Boolean> = userPreferencesFlow.map { preferences ->
+        preferences[UserPreferencesKeys.AUTO_DOWNLOAD] ?: false
+    }
+
+    suspend fun isAutoDownloadAllowed(): Boolean =
+        autoDownloadFlow.first() && getPeriodicCheckEnabled()
+
+    suspend fun setAutoDownload(value: Boolean) {
+        userPreferences.edit { it[UserPreferencesKeys.AUTO_DOWNLOAD] = value }
+        updateAutoDownloadWork()
+    }
+
+    private suspend fun updateAutoDownloadWork() {
+        if (isAutoDownloadAllowed()) {
+            AutoDownloadWorker.enqueue(appContext)
+        } else {
+            AutoDownloadWorker.cancel(appContext)
+        }
     }
 
     val meteredNetworkWarningFlow: Flow<Boolean> = userPreferencesFlow.map { preferences ->
@@ -110,6 +132,7 @@ class UserPreferencesRepository(context: Context) {
         } else {
             UpdatesCheckWorker.cancelPeriodicCheck(appContext)
         }
+        updateAutoDownloadWork()
     }
 
     val streamUpdatesFlow: Flow<Boolean> = userPreferencesFlow.map { preferences ->
