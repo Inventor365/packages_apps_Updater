@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class UpdaterController {
@@ -71,6 +72,7 @@ public class UpdaterController {
     private int mActiveDownloads = 0;
     private final Set<String> mVerifyingUpdates = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean mImportingLocalUpdate = new AtomicBoolean(false);
+    private final CountDownLatch mReady = new CountDownLatch(1);
 
     public static synchronized UpdaterController getInstance(Context context) {
         if (sUpdaterController == null) {
@@ -96,11 +98,19 @@ public class UpdaterController {
         deleteQuietly(new File(mDownloadRoot, LOCAL_UPDATE_FILE_NAME + PARTIAL_SUFFIX));
 
         new Thread(() -> {
-            Utils.cleanupDownloadsDir(context, userPreferencesRepository);
-            for (Update update : mUpdatesLocalDataSource.getUpdates()) {
-                addUpdate(update, false);
+            try {
+                Utils.cleanupDownloadsDir(context, userPreferencesRepository);
+                for (Update update : mUpdatesLocalDataSource.getUpdates()) {
+                    addUpdate(update, false);
+                }
+            } finally {
+                mReady.countDown();
             }
         }).start();
+    }
+
+    public void awaitReady() throws InterruptedException {
+        mReady.await();
     }
 
     private static class DownloadEntry {
@@ -681,6 +691,20 @@ public class UpdaterController {
         if (file != null && file.exists() && !file.delete()) {
             Log.e("UpdaterController", "Could not delete " + file.getAbsolutePath());
         }
+    }
+
+    public void pauseFailedDownload(String downloadId) {
+        DownloadEntry entry = mDownloads.get(downloadId);
+        if (entry == null) {
+            return;
+        }
+        synchronized (entry) {
+            if (entry.mUpdate.getStatus() != UpdateStatus.PAUSED_ERROR) {
+                return;
+            }
+            entry.mUpdate = entry.mUpdate.withStatus(UpdateStatus.PAUSED);
+        }
+        notifyUpdateChange(downloadId);
     }
 
     private void deleteUpdateAsync(final Update update) {

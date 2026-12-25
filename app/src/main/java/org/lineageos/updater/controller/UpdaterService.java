@@ -25,6 +25,7 @@ import org.lineageos.updater.R;
 import org.lineageos.updater.UpdaterApplication;
 import org.lineageos.updater.UpdaterReceiver;
 import org.lineageos.updater.UpdatesActivity;
+import org.lineageos.updater.autodownload.AutoDownloadManager;
 import org.lineageos.updater.data.Update;
 import org.lineageos.updater.data.UpdateStatus;
 import org.lineageos.updater.data.UserPreferencesRepository;
@@ -35,6 +36,7 @@ import org.lineageos.updater.util.InstallUtils;
 import org.lineageos.updater.util.OtaMetadataParser;
 import org.lineageos.updater.util.StringUtil;
 
+import java.io.File;
 import java.io.IOException;
 import java.time.format.FormatStyle;
 import java.text.NumberFormat;
@@ -43,6 +45,7 @@ public class UpdaterService extends Service {
 
     private static final String TAG = "UpdaterService";
 
+    public static final String ACTION_AUTO_DOWNLOAD = "action_auto_download";
     public static final String ACTION_DOWNLOAD_CONTROL = "action_download_control";
     public static final String EXTRA_DOWNLOAD_ID = "extra_download_id";
     public static final String EXTRA_DOWNLOAD_CONTROL = "extra_download_control";
@@ -70,6 +73,14 @@ public class UpdaterService extends Service {
 
     private UpdaterController mUpdaterController;
     private UserPreferencesRepository mUserPreferencesRepository;
+    private AutoDownloadManager mAutoDownloadManager;
+
+    public static void startAutoDownload(Context context, String downloadId) {
+        Intent intent = new Intent(context, UpdaterService.class);
+        intent.setAction(ACTION_AUTO_DOWNLOAD);
+        intent.putExtra(EXTRA_DOWNLOAD_ID, downloadId);
+        context.startForegroundService(intent);
+    }
 
     @Override
     public void onCreate() {
@@ -77,6 +88,7 @@ public class UpdaterService extends Service {
 
         UpdaterApplication application = (UpdaterApplication) getApplication();
         mUserPreferencesRepository = application.getUserPreferencesRepository();
+        mAutoDownloadManager = application.getAutoDownloadManager();
         mUpdaterController = UpdaterController.getInstance(this);
 
         mNotificationManager = getSystemService(NotificationManager.class);
@@ -106,6 +118,7 @@ public class UpdaterService extends Service {
                     Bundle extras = new Bundle();
                     extras.putString(UpdaterController.EXTRA_DOWNLOAD_ID, downloadId);
                     mNotificationBuilder.setExtras(extras);
+                    mAutoDownloadManager.onStatusChanged(update);
                     handleUpdateStatusChange(update);
                 } else if (UpdaterController.ACTION_DOWNLOAD_PROGRESS.equals(intent.getAction())) {
                     Update update = mUpdaterController.getUpdate(downloadId);
@@ -179,14 +192,19 @@ public class UpdaterService extends Service {
             String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
             handlePostRebootCleanup(downloadId);
             tryStopSelf();
+        } else if (ACTION_AUTO_DOWNLOAD.equals(intent.getAction())) {
+            handleAutoDownload(intent.getStringExtra(EXTRA_DOWNLOAD_ID));
         } else if (ACTION_DOWNLOAD_CONTROL.equals(intent.getAction())) {
             String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
             int action = intent.getIntExtra(EXTRA_DOWNLOAD_CONTROL, -1);
             if (action == DOWNLOAD_RESUME) {
+                mAutoDownloadManager.onUserStarted(downloadId);
                 mUpdaterController.resumeDownload(downloadId);
             } else if (action == DOWNLOAD_PAUSE) {
+                mAutoDownloadManager.onUserStopped(downloadId);
                 mUpdaterController.pauseDownload(downloadId);
             } else if (action == DOWNLOAD_CANCEL) {
+                mAutoDownloadManager.onUserStopped(downloadId);
                 mUpdaterController.cancelDownload(downloadId);
             } else {
                 Log.e(TAG, "Unknown download action");
@@ -294,6 +312,45 @@ public class UpdaterService extends Service {
         }
     }
 
+    private void handleAutoDownload(String downloadId) {
+        Update update = mUpdaterController.getUpdate(downloadId);
+        if (update != null) {
+            setNotificationTitle(update);
+        }
+        showDownloadStartingNotification();
+        if (mUpdaterController.isBusy()) {
+            return;
+        }
+        if (update == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            tryStopSelf();
+            return;
+        }
+        File file = update.getFile();
+        if (file != null && file.length() > 0) {
+            mUpdaterController.resumeDownload(downloadId);
+        } else {
+            mUpdaterController.startDownload(downloadId);
+        }
+        mAutoDownloadManager.onDownloadStarted(downloadId, mUpdaterController);
+    }
+
+    private void showDownloadStartingNotification() {
+        mNotificationBuilder.mActions.clear();
+        mNotificationBuilder.setProgress(0, 0, true);
+        mNotificationStyle.setSummaryText(null);
+        String text = getString(R.string.download_starting_notification);
+        mNotificationStyle.bigText(text);
+        mNotificationBuilder.setStyle(mNotificationStyle);
+        mNotificationBuilder.setSmallIcon(android.R.drawable.stat_sys_download);
+        mNotificationBuilder.setTicker(text);
+        mNotificationBuilder.setOngoing(true);
+        mNotificationBuilder.setAutoCancel(false);
+        startForeground(NOTIFICATION_ID, mNotificationBuilder.build(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
+    }
+
     private void handleUpdateStatusChange(Update update) {
         switch (update.getStatus()) {
             case DELETED: {
@@ -304,19 +361,7 @@ public class UpdaterService extends Service {
                 break;
             }
             case STARTING: {
-                mNotificationBuilder.mActions.clear();
-                mNotificationBuilder.setProgress(0, 0, true);
-                mNotificationStyle.setSummaryText(null);
-                String text = getString(R.string.download_starting_notification);
-                mNotificationStyle.bigText(text);
-                mNotificationBuilder.setStyle(mNotificationStyle);
-                mNotificationBuilder.setSmallIcon(android.R.drawable.stat_sys_download);
-                mNotificationBuilder.setTicker(text);
-                mNotificationBuilder.setOngoing(true);
-                mNotificationBuilder.setAutoCancel(false);
-                startForeground(NOTIFICATION_ID, mNotificationBuilder.build(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-                mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
+                showDownloadStartingNotification();
                 break;
             }
             case DOWNLOADING: {
@@ -341,7 +386,10 @@ public class UpdaterService extends Service {
                 // In case we pause before the first progress update
                 mNotificationBuilder.setProgress(100, update.getProgress(), false);
                 mNotificationBuilder.mActions.clear();
-                String text = getString(R.string.download_paused_notification);
+                String text = getString(
+                        mAutoDownloadManager.isWaitingForWifi(update.getDownloadId())
+                                ? R.string.download_waiting_wifi_notification
+                                : R.string.download_paused_notification);
                 mNotificationStyle.bigText(text);
                 mNotificationBuilder.setStyle(mNotificationStyle);
                 mNotificationBuilder.setSmallIcon(R.drawable.ic_pause);

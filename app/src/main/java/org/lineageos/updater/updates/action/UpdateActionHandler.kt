@@ -37,6 +37,7 @@ class UpdateActionHandler(
 ) {
 
     private val application = activity.application as UpdaterApplication
+    private val autoDownloadManager = application.autoDownloadManager
     private val batteryMonitor = application.batteryMonitor
     private val networkMonitor = application.networkMonitor
     private val userPreferencesRepository = application.userPreferencesRepository
@@ -47,18 +48,24 @@ class UpdateActionHandler(
             UpdateActionType.START_DOWNLOAD -> runWithActiveDownloadWarning(update) {
                 runWithSpaceCheck(update) {
                     runDownloadWithMeteredWarning {
+                        autoDownloadManager.onUserStarted(downloadId)
                         updaterController.startDownload(downloadId)
                     }
                 }
             }
 
-            UpdateActionType.PAUSE_DOWNLOAD -> updaterController.pauseDownload(downloadId)
+            UpdateActionType.PAUSE_DOWNLOAD -> {
+                autoDownloadManager.onUserStopped(downloadId)
+                updaterController.pauseDownload(downloadId)
+            }
+
             UpdateActionType.RESUME_DOWNLOAD -> runWithActiveDownloadWarning(update) {
                 if (updaterController.isFullyDownloaded(update)) {
                     updaterController.resumeDownload(downloadId)
                 } else {
                     runWithSpaceCheck(update) {
                         runDownloadWithMeteredWarning {
+                            autoDownloadManager.onUserStarted(downloadId)
                             updaterController.resumeDownload(downloadId)
                         }
                     }
@@ -68,7 +75,10 @@ class UpdateActionHandler(
             UpdateActionType.CANCEL_DOWNLOAD -> showConfirmDialog(
                 title = activity.getString(R.string.confirm_cancel_dialog_title),
                 message = activity.getString(R.string.confirm_cancel_dialog_message),
-                onConfirm = { updaterController.cancelDownload(downloadId) },
+                onConfirm = {
+                    autoDownloadManager.onUserStopped(downloadId)
+                    updaterController.cancelDownload(downloadId)
+                },
             )
 
             UpdateActionType.START_INSTALL -> {
@@ -186,7 +196,10 @@ class UpdateActionHandler(
             UpdateActionType.DELETE -> showConfirmDialog(
                 title = activity.getString(R.string.confirm_delete_dialog_title),
                 message = activity.getString(R.string.confirm_delete_dialog_message),
-                onConfirm = { updaterController.deleteUpdate(downloadId) },
+                onConfirm = {
+                    autoDownloadManager.onUserStopped(downloadId)
+                    updaterController.deleteUpdate(downloadId)
+                },
             )
 
             UpdateActionType.EXPORT -> exportUpdate(update)

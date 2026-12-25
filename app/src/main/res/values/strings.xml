@@ -53,6 +53,7 @@
     <string name="dialog_no_space_message">This update needs <xliff:g id="size" example="4.5 GB">%1$s</xliff:g> of free storage. Free up some space and try again.</string>
     <string name="downloading_notification">Downloading</string>
     <string name="download_paused_notification">Download paused</string>
+    <string name="download_waiting_wifi_notification">Waiting for Wi-Fi</string>
     <string name="download_paused_error_notification">Download error</string>
     <string name="download_completed_notification">Download completed</string>
     <string name="download_starting_notification">Starting download</string>
@@ -108,6 +109,9 @@
 
     <!-- Download and installation -->
     <string name="pref_category_download_install">Download and installation</string>
+    <string name="menu_auto_download">Auto-download on Wi-Fi</string>
+    <string name="menu_auto_download_summary">Download new updates automatically on unmetered Wi-Fi. You choose when to install.</string>
+    <string name="menu_auto_download_summary_disabled">Turn on periodic update checks to use this</string>
     <string name="menu_auto_delete_updates">Auto-delete updates</string>
     <string name="menu_auto_delete_updates_summary">Remove downloaded updates after installation</string>
     <string name="menu_stream_updates">Stream online updates</string>
